@@ -1,0 +1,6 @@
+{
+  "name": "Tijdreeks Analyse",
+  "description": "Interactief client-side dashboard voor het importeren, visualiseren, bijsnijden en exporteren van tijdreeksdata uit Excel- en CSV-bestanden.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
