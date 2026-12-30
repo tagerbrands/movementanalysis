@@ -67,3 +67,113 @@ export function findSmartXYZDefaults(columns: ColumnMeta[]): string[] {
   const pool = nonTime.length >= 2 ? nonTime : numeric;
   return pool.slice(0, Math.min(3, pool.length)).map((c) => c.id);
 }
+
+/**
+ * Automatically detects consecutive columns matching `acc.x#`, `acc.y#`, `acc.z#`
+ * (case-insensitive, same trailing number `#`, optional unit suffix in brackets/parens)
+ * and builds virtual resultant definitions named `Resultante#`.
+ */
+export function findAutoResultantVectors(
+  columns: ColumnMeta[]
+): { id: string; name: string; sourceColIds: string[] }[] {
+  const results: { id: string; name: string; sourceColIds: string[] }[] = [];
+
+  const matchAccAxis = (header: string): { axis: 'x' | 'y' | 'z'; num: string } | null => {
+    const stripped = header.replace(/\s*[\[(][^\])]*[\])]\s*$/g, '').trim();
+    const m = stripped.match(/^acc\.([xyz])(\d+)$/i);
+    if (!m) return null;
+    return { axis: m[1].toLowerCase() as 'x' | 'y' | 'z', num: m[2] };
+  };
+
+  for (let i = 0; i <= columns.length - 3; i++) {
+    const cX = columns[i];
+    const cY = columns[i + 1];
+    const cZ = columns[i + 2];
+    if (!cX.isNumeric || !cY.isNumeric || !cZ.isNumeric) continue;
+    if (cX.isVirtual || cY.isVirtual || cZ.isVirtual) continue;
+
+    const tX = matchAccAxis(cX.header);
+    const tY = matchAccAxis(cY.header);
+    const tZ = matchAccAxis(cZ.header);
+
+    if (
+      tX &&
+      tY &&
+      tZ &&
+      tX.axis === 'x' &&
+      tY.axis === 'y' &&
+      tZ.axis === 'z' &&
+      tX.num === tY.num &&
+      tY.num === tZ.num
+    ) {
+      results.push({
+        id: `vec_auto_${tX.num}_${i}`,
+        name: `Resultante${tX.num}`,
+        sourceColIds: [cX.id, cY.id, cZ.id],
+      });
+      i += 2; // Skip y and z of the consumed triple
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Computes sensible default peak detection parameters (enabled, minHeight, minDistance)
+ * for any newly loaded sheet/signal.
+ */
+export function computeSmartPeakDefaults(
+  col: ColumnMeta | undefined,
+  span: number,
+  rowCount: number,
+  isIndexMode: boolean
+): { minHeight: number | null; minDistance: number; minDistanceUnit: 'seconds' | 'samples' } {
+  const minDistance = isIndexMode
+    ? Math.max(5, Math.min(50, Math.round(rowCount * 0.02)))
+    : span > 0
+      ? Math.max(0.1, Number(Math.min(span * 0.04, 0.5).toFixed(2)))
+      : 0.45;
+  const minDistanceUnit: 'seconds' | 'samples' = isIndexMode ? 'samples' : 'seconds';
+
+  if (!col) {
+    return { minHeight: null, minDistance, minDistanceUnit };
+  }
+
+  // Compute mean and SD over valid finite values
+  let count = 0;
+  let sum = 0;
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  for (let i = 0; i < col.numericValues.length; i++) {
+    const v = col.numericValues[i];
+    if (v !== null && Number.isFinite(v)) {
+      sum += v;
+      if (v < minVal) minVal = v;
+      if (v > maxVal) maxVal = v;
+      count++;
+    }
+  }
+
+  if (count < 3 || maxVal <= minVal) {
+    return { minHeight: null, minDistance, minDistanceUnit };
+  }
+
+  const mean = sum / count;
+  let sqDiff = 0;
+  for (let i = 0; i < col.numericValues.length; i++) {
+    const v = col.numericValues[i];
+    if (v !== null && Number.isFinite(v)) {
+      const d = v - mean;
+      sqDiff += d * d;
+    }
+  }
+  const sd = Math.sqrt(sqDiff / count);
+
+  // Place threshold cleanly above the baseline (mean + 0.65 * SD) while staying below true peaks
+  const rawThreshold = mean + 0.65 * sd;
+  const clamped = Math.min(rawThreshold, minVal + (maxVal - minVal) * 0.85);
+  const minHeight = Number(clamped.toPrecision(3));
+
+  return { minHeight, minDistance, minDistanceUnit };
+}
+

@@ -794,3 +794,6 @@ export function Plot3D({
     </div>
   );
 }
+
+export default Plot3D;
+

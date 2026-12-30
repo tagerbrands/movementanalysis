@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import {
   Chart,
   Filler,
@@ -8,10 +8,13 @@ import {
   PointElement,
   Tooltip,
 } from 'chart.js';
-import { Download } from 'lucide-react';
+import { Download, Layers, LineChart, Loader2 } from 'lucide-react';
 import { CycleAnalysisResult, CycleDisplayMode } from '../types/data';
+import { CanvasJpegAsset } from '../utils/exportChart';
 import { formatAxisTick, formatTooltipNumber } from '../utils/numberFormat';
 import { useAppSettings } from '../utils/i18n';
+
+const LazyWaterfall3D = lazy(() => import('./Waterfall3D'));
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, Tooltip, Filler);
 
@@ -26,6 +29,13 @@ interface CyclePlotProps {
   onOutlierToleranceChange: (pct: number) => void;
   onExportJpg: () => void;
   inverted?: boolean;
+  viewMode: '2d' | '3d';
+  onViewModeChange: (mode: '2d' | '3d') => void;
+  playbackX: number;
+  intervalMin: number;
+  intervalMax: number;
+  onWaterfallSnapshotReady?: (capture: (() => CanvasJpegAsset | null) | null) => void;
+  onWaterfallSnapshotCaptured?: (asset: CanvasJpegAsset) => void;
 }
 
 const PCT_X = Array.from({ length: 101 }, (_, i) => i);
@@ -41,12 +51,20 @@ export function CyclePlot({
   onOutlierToleranceChange,
   onExportJpg,
   inverted = false,
+  viewMode,
+  onViewModeChange,
+  playbackX,
+  intervalMin,
+  intervalMax,
+  onWaterfallSnapshotReady,
+  onWaterfallSnapshotCaptured,
 }: CyclePlotProps) {
   const { t, isDark } = useAppSettings();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Chart<'line'> | null>(null);
 
   useEffect(() => {
+    if (viewMode !== '2d') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -217,45 +235,79 @@ export function CyclePlot({
       chart.destroy();
       chartRef.current = null;
     };
-  }, [result, yLabel, displayMode, inverted, isDark, t]);
+  }, [result, yLabel, displayMode, inverted, isDark, t, viewMode]);
 
   return (
     <div className="flex flex-col gap-4">
       {/* Controls bar */}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-md bg-slate-100 p-0.5 self-start">
-            {(
-              [
-                { id: 'all', label: t.modeAll },
-                { id: 'summary', label: t.modeSummary },
-                { id: 'both', label: t.modeBoth },
-              ] as { id: CycleDisplayMode; label: string }[]
-            ).map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => onDisplayModeChange(mode.id)}
-                className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  displayMode === mode.id
-                    ? 'bg-[#663366] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {mode.label}
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* 2D Overlay | 3D Waterval view toggle */}
+          <div className="inline-flex rounded-md border border-[#663366]/25 bg-[#f5edf5]/60 p-0.5 self-start">
+            <button
+              type="button"
+              onClick={() => onViewModeChange('2d')}
+              aria-pressed={viewMode === '2d'}
+              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                viewMode === '2d'
+                  ? 'bg-[#663366] text-white shadow-sm'
+                  : 'text-[#663366] hover:bg-[#f5edf5]'
+              }`}
+            >
+              <LineChart className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.view2DOverlay}
+            </button>
+            <button
+              type="button"
+              onClick={() => onViewModeChange('3d')}
+              aria-pressed={viewMode === '3d'}
+              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                viewMode === '3d'
+                  ? 'bg-[#663366] text-white shadow-sm'
+                  : 'text-[#663366] hover:bg-[#f5edf5]'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.mode3DWaterfall}
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onExportJpg}
-            disabled={result.keptCount === 0}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#E5007D] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#c4006b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5007D]/40 disabled:cursor-not-allowed disabled:bg-slate-300 whitespace-nowrap shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            {t.exportAsJpg}
-          </button>
+          {viewMode === '2d' && (
+            <>
+              <div className="inline-flex rounded-md bg-slate-100 p-0.5 self-start">
+                {(
+                  [
+                    { id: 'all', label: t.modeAll },
+                    { id: 'summary', label: t.modeSummary },
+                    { id: 'both', label: t.modeBoth },
+                  ] as { id: CycleDisplayMode; label: string }[]
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => onDisplayModeChange(mode.id)}
+                    className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      displayMode === mode.id
+                        ? 'bg-[#663366] text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={onExportJpg}
+                disabled={result.keptCount === 0}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#E5007D] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#c4006b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5007D]/40 disabled:cursor-not-allowed disabled:bg-slate-300 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.jpgExport}
+              </button>
+            </>
+          )}
         </div>
 
         {/* Outlier filter */}
@@ -290,36 +342,58 @@ export function CyclePlot({
         </div>
       </div>
 
-      {/* Chart or empty state */}
-      {result.keptCount === 0 ? (
+      {/* Chart / Lazy 3D Waterfall / Empty state */}
+      {viewMode === '3d' ? (
+        <Suspense
+          fallback={
+            <div className="flex h-[400px] sm:h-[440px] items-center justify-center gap-2 rounded-md border border-slate-200 bg-slate-50/50 text-sm text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-[#663366]" aria-hidden="true" />
+              {t.loading3D}
+            </div>
+          }
+        >
+          <LazyWaterfall3D
+            result={result}
+            yLabel={yLabel}
+            inverted={inverted}
+            playbackX={playbackX}
+            intervalMin={intervalMin}
+            intervalMax={intervalMax}
+            onBackToTrajectory={() => onViewModeChange('2d')}
+            backLabel={t.backTo2D}
+            onSnapshotReady={onWaterfallSnapshotReady}
+            onSnapshotCaptured={onWaterfallSnapshotCaptured}
+          />
+        </Suspense>
+      ) : result.keptCount === 0 ? (
         <div className="flex h-[280px] items-center justify-center rounded-md border border-dashed border-slate-200 bg-slate-50/50 px-6 text-center text-sm text-slate-500">
           {t.cyclesEmpty}
         </div>
       ) : (
-        <>
-          <div className="relative h-[320px] sm:h-[360px] w-full">
-            <canvas ref={canvasRef} aria-label={t.cyclesAria(yLabel)} />
-          </div>
+        <div className="relative h-[320px] sm:h-[360px] w-full">
+          <canvas ref={canvasRef} aria-label={t.cyclesAria(yLabel)} />
+        </div>
+      )}
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-500 font-mono tabular-nums border-t border-slate-100 pt-3">
-            <span>
-              <span className="font-sans text-slate-400">{t.cycleMedianDur}</span>
-              {result.medianDuration !== null ? formatTooltipNumber(result.medianDuration) : '—'}
-            </span>
-            <span>
-              <span className="font-sans text-slate-400">{t.cycleMeanDurKept}</span>
-              {result.durationStats.mean !== null
-                ? formatTooltipNumber(result.durationStats.mean)
-                : '—'}
-            </span>
-            <span>
-              <span className="font-sans text-slate-400">{t.cycleSdDur}</span>
-              {result.durationStats.sd !== null
-                ? formatTooltipNumber(result.durationStats.sd)
-                : '—'}
-            </span>
-          </div>
-        </>
+      {result.keptCount > 0 && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-500 font-mono tabular-nums border-t border-slate-100 pt-3">
+          <span>
+            <span className="font-sans text-slate-400">{t.cycleMedianDur}</span>
+            {result.medianDuration !== null ? formatTooltipNumber(result.medianDuration) : '—'}
+          </span>
+          <span>
+            <span className="font-sans text-slate-400">{t.cycleMeanDurKept}</span>
+            {result.durationStats.mean !== null
+              ? formatTooltipNumber(result.durationStats.mean)
+              : '—'}
+          </span>
+          <span>
+            <span className="font-sans text-slate-400">{t.cycleSdDur}</span>
+            {result.durationStats.sd !== null
+              ? formatTooltipNumber(result.durationStats.sd)
+              : '—'}
+          </span>
+        </div>
       )}
     </div>
   );

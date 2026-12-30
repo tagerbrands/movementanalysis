@@ -61,6 +61,7 @@ export interface ExportPdfReportOptions {
   poincareIntervals: PoincareResult;
   lyapunovResult: LyapunovResult;
   snapshot3D: Pdf3DSnapshotInfo | null;
+  snapshot3DWaterfall?: CanvasJpegAsset | null;
 }
 
 const BRAND_PRIMARY: [number, number, number] = [102, 51, 102]; // #663366
@@ -264,6 +265,7 @@ export async function exportAnalysisReportPdf(
     poincareIntervals,
     lyapunovResult,
     snapshot3D,
+    snapshot3DWaterfall,
   } = options;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -665,11 +667,26 @@ export async function exportAnalysisReportPdf(
     }
   }
 
-  // 3. 3D-grafiek snapshot (indien beschikbaar)
+  // 3. 3D-grafiek snapshot (Traject, indien beschikbaar)
   if (snapshot3D) {
     const modeLabel = snapshot3D.colorMode === 'cycle' ? 'per cyclus' : 'tijdverloop';
     const caption = `Momentopname van de 3D-trajectgrafiek (X: ${snapshot3D.xLabel}, Y: ${snapshot3D.yLabel}, Z: ${snapshot3D.zLabel}; kleurmodus: ${modeLabel}).`;
     y = drawVisualCard(doc, y, '3D-grafiek (momentopname)', snapshot3D.asset, caption, 112);
+  }
+
+  // 4. 3D-waterval snapshot (Cycli 3D Waterval, indien bezocht/vastgelegd)
+  if (snapshot3DWaterfall) {
+    const caption = `Momentopname van het 3D-waterval-landschap (${
+      activeYInverted ? `${activeYLabel} (x -1)` : activeYLabel
+    }, ${cycleAnalysis.keptCount} cycli, genormaliseerde fase 0-100%).`;
+    y = drawVisualCard(
+      doc,
+      y,
+      '3D-waterval (Cycli)',
+      snapshot3DWaterfall,
+      caption,
+      112
+    );
   }
 
   // ---------------------------------------------------------------------------

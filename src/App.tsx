@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   FileSpreadsheet,
@@ -20,8 +20,9 @@ import { FileUploadBar } from './components/FileUploadBar';
 import { IntervalSelector } from './components/IntervalSelector';
 import { PeakControlsPanel } from './components/PeakControlsPanel';
 import { PlaybackBar } from './components/PlaybackBar';
-import { Plot3D } from './components/Plot3D';
 import { PoincarePlot } from './components/PoincarePlot';
+
+const LazyPlot3D = lazy(() => import('./components/Plot3D'));
 import {
   PlaybackOverlayState,
   ThresholdLineState,
@@ -60,7 +61,11 @@ import {
 import { AppLang, AppSettingsContext, TRANSLATIONS } from './utils/i18n';
 import { formatInteger } from './utils/numberFormat';
 import { createSampleWorkbook } from './utils/sampleData';
-import { findSmartXYZDefaults } from './utils/smartDefaults';
+import {
+  computeSmartPeakDefaults,
+  findAutoResultantVectors,
+  findSmartXYZDefaults,
+} from './utils/smartDefaults';
 
 const MAX_PLOTS = 4;
 const INTERACTIVE_MAX_POINTS = 2500;
@@ -208,7 +213,7 @@ export default function App() {
 
   // Peak detection settings
   const [peakSettings, setPeakSettings] = useState<PeakSettings>({
-    enabled: false,
+    enabled: true,
     direction: 'positive',
     minHeight: null,
     minDistance: 0.45,
@@ -225,6 +230,7 @@ export default function App() {
 
   // Cycle overlay settings
   const [cycleDisplayMode, setCycleDisplayMode] = useState<CycleDisplayMode>('both');
+  const [cycleViewMode, setCycleViewMode] = useState<'2d' | '3d'>('2d');
   const [filterOutliers, setFilterOutliers] = useState(true);
   const [outlierTolerancePct, setOutlierTolerancePct] = useState(25);
 
@@ -236,13 +242,15 @@ export default function App() {
   const [playbackX, setPlaybackX] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
-  const [trailFraction, setTrailFraction] = useState(0.06);
+  const [trailFraction, setTrailFraction] = useState(0.02);
   const rafRef = useRef<number>(0);
   const lastFrameTimeRef = useRef<number | null>(null);
 
   // Live & cached 3D snapshot capture for PDF reports
   const capture3DRef = useRef<(() => CanvasJpegAsset | null) | null>(null);
   const cached3DSnapshotRef = useRef<Pdf3DSnapshotInfo | null>(null);
+  const captureWaterfallRef = useRef<(() => CanvasJpegAsset | null) | null>(null);
+  const cachedWaterfallSnapshotRef = useRef<CanvasJpegAsset | null>(null);
 
   const clearThresholdTimers = useCallback(() => {
     if (thresholdHoldTimerRef.current !== null) {
@@ -308,9 +316,10 @@ export default function App() {
 
       clearThresholdTimers();
       cached3DSnapshotRef.current = null;
+      cachedWaterfallSnapshotRef.current = null;
       setThresholdVisual(null);
       setActiveSheet(sheet);
-      setVectors([]);
+      setVectors(findAutoResultantVectors(sheet.columns));
       setColumnRenames({});
       setPlots([initialSlot]);
       setActivePlotId(initialSlot.id);
@@ -321,25 +330,21 @@ export default function App() {
       setAxes3D([p3[0] ?? '', p3[1] ?? p3[0] ?? '', p3[2] ?? p3[1] ?? p3[0] ?? '']);
       setError(null);
 
-      if (enablePeaksByDefault && span > 0) {
-        setPeakSettings({
-          enabled: true,
-          direction: 'positive',
-          minHeight: accY ? 12 : null,
-          minDistance: Math.max(0.1, Number(Math.min(span * 0.04, 0.5).toFixed(2))),
-          minDistanceUnit: 'seconds',
-          minProminence: null,
-        });
-      } else {
-        setPeakSettings((prev) => ({
-          ...prev,
-          enabled: false,
-          minHeight: null,
-          minProminence: null,
-          minDistance: defaultX === ROW_INDEX_ID ? 10 : 0.45,
-          minDistanceUnit: defaultX === ROW_INDEX_ID ? 'samples' : 'seconds',
-        }));
-      }
+      const chosenCol = sheet.columns.find((c) => c.id === chosenY);
+      const smartPeak = computeSmartPeakDefaults(
+        chosenCol,
+        span,
+        sheet.rowCount,
+        defaultX === ROW_INDEX_ID
+      );
+      setPeakSettings({
+        enabled: true,
+        direction: 'positive',
+        minHeight: enablePeaksByDefault && accY ? 12 : smartPeak.minHeight,
+        minDistance: smartPeak.minDistance,
+        minDistanceUnit: smartPeak.minDistanceUnit,
+        minProminence: null,
+      });
     },
     [clearThresholdTimers]
   );
@@ -992,15 +997,38 @@ export default function App() {
     return cached3DSnapshotRef.current;
   }, [allColumns, axes3D, colorMode3D]);
 
+  const getWaterfallSnapshot = useCallback((): CanvasJpegAsset | null => {
+    if (captureWaterfallRef.current) {
+      const live = captureWaterfallRef.current();
+      if (live) {
+        cachedWaterfallSnapshotRef.current = live;
+        return live;
+      }
+    }
+    return cachedWaterfallSnapshotRef.current;
+  }, []);
+
+  const handleCycleViewModeChange = useCallback(
+    (nextMode: '2d' | '3d') => {
+      if (cycleViewMode === '3d' && nextMode !== '3d') {
+        getWaterfallSnapshot();
+      }
+      setCycleViewMode(nextMode);
+    },
+    [cycleViewMode, getWaterfallSnapshot]
+  );
+
   const handleTabChange = useCallback(
     (nextTab: AnalysisTab) => {
       if (activeTab === '3d' && nextTab !== '3d') {
-        // Snapshot the 3D view right before unmounting so PDF reports can still include it
         get3DSnapshotInfo();
+      }
+      if (activeTab === 'cycles' && cycleViewMode === '3d' && nextTab !== 'cycles') {
+        getWaterfallSnapshot();
       }
       setActiveTab(nextTab);
     },
-    [activeTab, get3DSnapshotInfo]
+    [activeTab, cycleViewMode, get3DSnapshotInfo, getWaterfallSnapshot]
   );
 
   const handleExportPdf = useCallback(async () => {
@@ -1074,6 +1102,7 @@ export default function App() {
         poincareIntervals,
         lyapunovResult,
         snapshot3D: get3DSnapshotInfo(),
+        snapshot3DWaterfall: getWaterfallSnapshot(),
       });
     } catch (err) {
       setError(
@@ -1106,6 +1135,7 @@ export default function App() {
     poincareIntervals,
     lyapunovResult,
     get3DSnapshotInfo,
+    getWaterfallSnapshot,
     t.rowIndexLabel,
     t.errPdfPrefix,
     t.errPdfGeneric,
@@ -1192,7 +1222,7 @@ export default function App() {
               type="button"
               onClick={handleExportPdf}
               disabled={!activeSheet || !canExportAny || isExportingPdf}
-              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#663366]/35 bg-[#f5edf5]/70 px-3.5 py-1.5 text-xs font-semibold text-[#663366] transition-colors hover:bg-[#f5edf5] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#663366]/35 bg-[#f5edf5]/70 px-3.5 py-1.5 text-xs font-semibold text-[#663366] transition-colors hover:bg-[#f5edf5] dark:border-[#dfa6df]/55 dark:bg-[#7c3f7c]/35 dark:text-[#f5dcf5] dark:hover:bg-[#7c3f7c]/55 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
             >
               {isExportingPdf ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1225,7 +1255,6 @@ export default function App() {
             activeSheetName={activeSheet?.name ?? ''}
             rowCount={activeSheet?.rowCount ?? 0}
             columnCount={activeSheet?.columns.length ?? 0}
-            duplicateHeaderCount={activeSheet?.duplicateHeaderCount ?? 0}
             isLoading={isLoading}
             error={error}
             onFileSelect={handleFileSelect}
@@ -1561,6 +1590,17 @@ export default function App() {
                       onOutlierToleranceChange={setOutlierTolerancePct}
                       onExportJpg={handleExportCyclesJpg}
                       inverted={activeYInverted}
+                      viewMode={cycleViewMode}
+                      onViewModeChange={handleCycleViewModeChange}
+                      playbackX={playbackX}
+                      intervalMin={interval.min}
+                      intervalMax={interval.max}
+                      onWaterfallSnapshotReady={(fn) => {
+                        captureWaterfallRef.current = fn;
+                      }}
+                      onWaterfallSnapshotCaptured={(asset) => {
+                        cachedWaterfallSnapshotRef.current = asset;
+                      }}
                     />
                   )}
 
@@ -1576,25 +1616,37 @@ export default function App() {
                   )}
 
                   {activeTab === '3d' && (
-                    <Plot3D
-                      columns={allColumns}
-                      xColId={axes3D[0]}
-                      yColId={axes3D[1]}
-                      zColId={axes3D[2]}
-                      onAxisChange={handle3DAxisChange}
-                      timeValues={xValues}
-                      rowCount={activeSheet.rowCount}
-                      intervalMin={interval.min}
-                      intervalMax={interval.max}
-                      peaks={peakSettings.enabled ? peakAnalysis.peaks : []}
-                      colorMode={colorMode3D}
-                      onColorModeChange={setColorMode3D}
-                      playbackX={playbackX}
-                      trailDuration={trailDuration}
-                      onSnapshotReady={(fn) => {
-                        capture3DRef.current = fn;
-                      }}
-                    />
+                    <Suspense
+                      fallback={
+                        <div className="flex h-[400px] sm:h-[440px] items-center justify-center gap-2 rounded-md border border-slate-200 bg-slate-50/50 text-sm text-slate-500">
+                          <Loader2
+                            className="h-4 w-4 animate-spin text-[#663366]"
+                            aria-hidden="true"
+                          />
+                          {t.loading3D}
+                        </div>
+                      }
+                    >
+                      <LazyPlot3D
+                        columns={allColumns}
+                        xColId={axes3D[0]}
+                        yColId={axes3D[1]}
+                        zColId={axes3D[2]}
+                        onAxisChange={handle3DAxisChange}
+                        timeValues={xValues}
+                        rowCount={activeSheet.rowCount}
+                        intervalMin={interval.min}
+                        intervalMax={interval.max}
+                        peaks={peakSettings.enabled ? peakAnalysis.peaks : []}
+                        colorMode={colorMode3D}
+                        onColorModeChange={setColorMode3D}
+                        playbackX={playbackX}
+                        trailDuration={trailDuration}
+                        onSnapshotReady={(fn) => {
+                          capture3DRef.current = fn;
+                        }}
+                      />
+                    </Suspense>
                   )}
                 </div>
               </section>

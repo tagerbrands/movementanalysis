@@ -238,20 +238,20 @@ function SinglePoincareChart({
   }, [result, xTitle, yTitle, tooltipTitle, isDark]);
 
   return (
-    <div className="flex flex-col gap-2.5 min-w-0">
-      <div className="flex items-baseline justify-between gap-2">
+    <div className="flex flex-col gap-2 min-w-0 w-full max-w-[440px] mx-auto">
+      <div className="flex flex-col items-center gap-0.5 text-center">
         <h4 className="text-sm font-semibold text-[#663366]">{title}</h4>
-        <span className="text-xs font-mono tabular-nums text-slate-400">
+        <span className="text-[11px] font-mono tabular-nums text-slate-400">
           {t.pairsCount(result.points.length)}
         </span>
       </div>
 
       {result.points.length === 0 ? (
-        <div className="flex h-[280px] items-center justify-center rounded-md border border-dashed border-slate-200 bg-slate-50/50 px-5 text-center text-xs text-slate-500">
+        <div className="flex aspect-square w-full items-center justify-center rounded-md border border-dashed border-slate-200 bg-slate-50/50 px-5 text-center text-xs text-slate-500">
           {emptyMessage}
         </div>
       ) : (
-        <div className="relative h-[300px] sm:h-[330px] w-full">
+        <div className="relative aspect-square w-full">
           <canvas ref={canvasRef} aria-label={title} />
         </div>
       )}
@@ -312,16 +312,16 @@ export function PoincarePlot({
         </span>
       </div>
 
-      {/* Results table with full inline description in column 2 */}
-      <div className="flex flex-col gap-2">
+      {/* Results table with description in the last column */}
+      <div className="flex flex-col gap-2 min-w-0">
         <div className="overflow-x-auto rounded-md border border-slate-200">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
-                <th className="py-2.5 pl-4 pr-3 w-[22%] min-w-[180px]">{t.colMetric}</th>
-                <th className="py-2.5 px-3 w-[48%] min-w-[260px]">{t.colDescription}</th>
-                <th className="py-2.5 px-3 text-right w-[15%] whitespace-nowrap">{t.colValue}</th>
-                <th className="py-2.5 pl-3 pr-4 w-[15%] whitespace-nowrap">{t.colUnit}</th>
+                <th className="py-2.5 pl-4 pr-3 w-[24%] min-w-[160px]">{t.colMetric}</th>
+                <th className="py-2.5 px-3 text-right w-[13%] whitespace-nowrap">{t.colValue}</th>
+                <th className="py-2.5 px-3 w-[16%] whitespace-nowrap">{t.colUnit}</th>
+                <th className="py-2.5 pl-3 pr-4 w-[47%] min-w-[230px]">{t.colDescription}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -332,9 +332,6 @@ export function PoincarePlot({
                     <td className="py-3 pl-4 pr-3 text-sm font-semibold text-slate-900">
                       {row.label}
                     </td>
-                    <td className="py-3 px-3 text-xs leading-relaxed text-slate-600">
-                      {row.description}
-                    </td>
                     <td
                       className={`py-3 px-3 text-right text-sm font-mono tabular-nums whitespace-nowrap ${
                         isUnavailable ? 'text-slate-400' : 'font-semibold text-[#663366]'
@@ -342,8 +339,11 @@ export function PoincarePlot({
                     >
                       {row.value}
                     </td>
-                    <td className="py-3 pl-3 pr-4 text-xs font-mono text-slate-500 whitespace-nowrap">
+                    <td className="py-3 px-3 text-xs font-mono text-slate-500 whitespace-nowrap">
                       {row.unit}
+                    </td>
+                    <td className="py-3 pl-3 pr-4 text-xs leading-relaxed text-slate-600">
+                      {row.description}
                     </td>
                   </tr>
                 );
@@ -358,8 +358,8 @@ export function PoincarePlot({
         </p>
       </div>
 
-      {/* Both Poincaré scatter plots side by side */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 pt-3 border-t border-slate-100">
+      {/* Square Poincaré charts side by side underneath the table */}
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-2 items-start">
         <SinglePoincareChart
           title={t.poincareIntervalsTitle}
           result={intervalResult}

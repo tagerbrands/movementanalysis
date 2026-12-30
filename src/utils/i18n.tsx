@@ -142,6 +142,26 @@ export interface Translations {
   markerPositive: string;
   markerNegative: string;
   statsFootnoteSuffix: string;
+  // Stats & Peak Overview info tooltips
+  tipBlockPeaks: string;
+  tipBlockSignal: string;
+  tipBlockIntervals: string;
+  tipPeakCount: string;
+  tipGlobalFrequency: string;
+  tipPeakMean: string;
+  tipPeakMedian: string;
+  tipPeakSd: string;
+  tipPeakMinMax: string;
+  tipSignalCount: string;
+  tipSignalMean: string;
+  tipSignalMedian: string;
+  tipSignalSd: string;
+  tipSignalMinMax: string;
+  tipIntervalCount: string;
+  tipIntervalMean: string;
+  tipIntervalMedian: string;
+  tipIntervalSd: string;
+  tipIntervalMinMax: string;
   // CyclePlot
   modeAll: string;
   modeSummary: string;
@@ -192,6 +212,36 @@ export interface Translations {
   plot3DAria: string;
   plot3DNeed3Cols: string;
   plot3DControlsHint: string;
+  // Shared 3D presets & lazy loading
+  loading3D: string;
+  camOverview: string;
+  camSide: string;
+  camTop: string;
+  camFollow: string;
+  snapshotJpg: string;
+  // Cycle 2D / 3D Ribbon
+  view2DOverlay: string;
+  view3DRibbon: string;
+  ribbonAria: string;
+  ribbonControlsHint: string;
+  ribbonInsufficientTitle: string;
+  ribbonInsufficientBody: string;
+  backTo2D: string;
+  ribbonDepthAxis: string;
+  ribbonPeakHint: string;
+  // 3D Trajectory / Waterfall
+  mode3DTrajectory: string;
+  mode3DWaterfall: string;
+  waterfallAria: string;
+  waterfallControlsHint: string;
+  waterfallInsufficientTitle: string;
+  waterfallInsufficientBody: string;
+  backToTrajectory: string;
+  waterfallCycleAxis: string;
+  waterfallCyclesLabel: (n: number) => string;
+  waterfallScanActive: (cycleIdx: number, pct: number) => string;
+  waterfallSnapshotSaved: string;
+  ribbonSnapshotSaved: string;
 }
 
 const NL: Translations = {
@@ -318,7 +368,7 @@ const NL: Translations = {
   tabPeaks: 'Pieken & Statistieken',
   tabCycles: 'Cycli (0–100%)',
   tabStability: 'Stabiliteit',
-  tab3D: '3D-grafiek',
+  tab3D: '3D data',
 
   statsHeading: 'Statistieken & Piekoverzicht',
   statsPeaksSummary: (count, dur) => `${count} pieken · interval ${dur}`,
@@ -335,7 +385,26 @@ const NL: Translations = {
   statsFootnotePrefix: 'Globale frequentie = aantal pieken / duur van het actieve interval. Markers: ',
   markerPositive: '▲ positief',
   markerNegative: '▼ negatief',
-  statsFootnoteSuffix: '. Instellingen staan in het rechter zijmenu naast de hoofdgrafiek.',
+  statsFootnoteSuffix: '.',
+  tipBlockPeaks: 'Overzicht van alle gedetecteerde pieken binnen het actieve tijdsinterval op basis van de gekozen drempel, richting en afstand.',
+  tipBlockSignal: 'Beschrijvende statistieken berekend over alle geldige signaalwaarden binnen het actieve tijdsinterval (inclusief eventuele ×−1 inversie).',
+  tipBlockIntervals: 'Tijds- of sample-afstand tussen telkens twee opeenvolgende gedetecteerde pieken binnen het actieve interval.',
+  tipPeakCount: 'Totaal aantal gedetecteerde pieken in het actieve interval dat voldoet aan alle ingestelde detectiecriteria.',
+  tipGlobalFrequency: 'Berekend als het aantal gedetecteerde pieken gedeeld door de totale duur van het actieve tijdsinterval (in Hz).',
+  tipPeakMean: 'Rekenkundig gemiddelde van de amplitudes (Y-waarden) van alle gedetecteerde pieken.',
+  tipPeakMedian: 'Middelste piekamplitude wanneer alle gedetecteerde pieken van laag naar hoog worden gesorteerd.',
+  tipPeakSd: 'Maat voor de spreiding van de piekamplitudes rond het gemiddelde (hogere waarde = meer variatie in piekhoogte).',
+  tipPeakMinMax: 'Laagste en hoogste amplitude onder de gedetecteerde pieken binnen het actieve interval.',
+  tipSignalCount: 'Aantal geldige (niet-lege) meetpunten van het signaal binnen het actieve tijdsinterval.',
+  tipSignalMean: 'Rekenkundig gemiddelde van alle geldige signaalwaarden binnen het actieve tijdsinterval.',
+  tipSignalMedian: 'Middelste signaalwaarde (50e percentiel) binnen het actieve tijdsinterval; minder gevoelig voor uitschieters.',
+  tipSignalSd: 'Maat voor de algemene spreiding van het signaal rond het gemiddelde in het actieve tijdsinterval.',
+  tipSignalMinMax: 'Laagste en hoogste signaalwaarde die binnen het actieve tijdsinterval voorkomen.',
+  tipIntervalCount: 'Aantal intervallen tussen opeenvolgende pieken (altijd gelijk aan aantal pieken min 1).',
+  tipIntervalMean: 'Gemiddelde tijds- of sample-duur tussen twee opeenvolgende pieken.',
+  tipIntervalMedian: 'Middelste intervalduur; robuuste maat voor de typische cyclusduur bij eventuele uitschieters.',
+  tipIntervalSd: 'Maat voor de variatie in duur tussen de piek-tot-piek intervallen (lage waarde = regelmatige ritmiek).',
+  tipIntervalMinMax: 'Kortste en langste tijd of sample-afstand tussen twee opeenvolgende pieken.',
 
   modeAll: 'Alleen alle cycli',
   modeSummary: 'Alleen gemiddelde + SD',
@@ -395,6 +464,38 @@ const NL: Translations = {
   plot3DNeed3Cols: 'Er zijn minimaal 3 numerieke kolommen nodig voor de 3D-grafiek.',
   plot3DControlsHint:
     'Sleep om te roteren · Scroll om te zoomen · Rechtermuisknop om te verschuiven',
+
+  loading3D: '3D-weergave wordt geladen...',
+  camOverview: 'Overzicht',
+  camSide: 'Zijaanzicht',
+  camTop: 'Bovenaanzicht',
+  camFollow: 'Volg afspelen',
+  snapshotJpg: 'Snapshot (JPG)',
+
+  view2DOverlay: '2D Overlay',
+  view3DRibbon: '3D Lint',
+  ribbonAria: '3D-bewegingslint van genormaliseerde cycli (0–100%)',
+  ribbonControlsHint: 'Sleep om te roteren · Scroll om te zoomen · Verloop: 0% → 100%',
+  ribbonInsufficientTitle: 'Onvoldoende cycli voor 3D Lint',
+  ribbonInsufficientBody:
+    'Activeer piekdetectie met minimaal 1 volledige cyclus (2 pieken) om het 3D-bewegingslint te bouwen.',
+  backTo2D: 'Terug naar 2D Overlay',
+  ribbonDepthAxis: 'Cycli',
+  ribbonPeakHint: 'Ringen = gedetecteerde pieken',
+
+  mode3DTrajectory: '3D Traject',
+  mode3DWaterfall: '3D Waterval',
+  waterfallAria: '3D-waterval-landschap van opeenvolgende cycli',
+  waterfallControlsHint: 'Sleep om te roteren · Scroll om te zoomen · Scanlijn volgt playback',
+  waterfallInsufficientTitle: 'Te weinig cycli voor 3D Waterval',
+  waterfallInsufficientBody:
+    'Schakel piekdetectie in met minimaal 2 behouden cycli (3 pieken) om het 3D-oppervlak op te bouwen.',
+  backToTrajectory: 'Terug naar 3D Traject',
+  waterfallCycleAxis: 'Cyclus',
+  waterfallCyclesLabel: (n) => `${n} cycli in landschap`,
+  waterfallScanActive: (cycleIdx, pct) => `Scanlijn: cyclus ${cycleIdx} · ${pct}%`,
+  waterfallSnapshotSaved: 'Waterval-snapshot toegevoegd voor PDF-rapport & JPG opgeslagen.',
+  ribbonSnapshotSaved: '3D-lint snapshot toegevoegd voor PDF-rapport & JPG opgeslagen.',
 };
 
 const EN: Translations = {
@@ -521,7 +622,7 @@ const EN: Translations = {
   tabPeaks: 'Peaks & Statistics',
   tabCycles: 'Cycles (0–100%)',
   tabStability: 'Stability',
-  tab3D: '3D Plot',
+  tab3D: '3D data',
 
   statsHeading: 'Statistics & Peak Summary',
   statsPeaksSummary: (count, dur) => `${count} peaks · interval ${dur}`,
@@ -538,7 +639,26 @@ const EN: Translations = {
   statsFootnotePrefix: 'Global frequency = peak count / active interval duration. Markers: ',
   markerPositive: '▲ positive',
   markerNegative: '▼ negative',
-  statsFootnoteSuffix: '. Settings are in the right sidebar next to the main chart.',
+  statsFootnoteSuffix: '.',
+  tipBlockPeaks: 'Summary of all peaks detected within the active time interval using the selected threshold, direction, and distance.',
+  tipBlockSignal: 'Descriptive statistics computed over all valid signal samples in the active time interval (including any ×−1 inversion).',
+  tipBlockIntervals: 'Time or sample distance between each pair of consecutive detected peaks in the active interval.',
+  tipPeakCount: 'Total number of detected peaks in the active interval matching all active detection criteria.',
+  tipGlobalFrequency: 'Calculated as the total number of detected peaks divided by the duration of the active time interval (in Hz).',
+  tipPeakMean: 'Arithmetic mean of the amplitudes (Y values) across all detected peaks.',
+  tipPeakMedian: 'Middle peak amplitude when all detected peaks are sorted from lowest to highest.',
+  tipPeakSd: 'Spread of peak amplitudes around the mean (higher value indicates more variation in peak height).',
+  tipPeakMinMax: 'Lowest and highest amplitude among detected peaks in the active interval.',
+  tipSignalCount: 'Number of valid (non-empty) signal samples within the active time interval.',
+  tipSignalMean: 'Arithmetic mean of all valid signal values within the active time interval.',
+  tipSignalMedian: 'Middle signal value (50th percentile) in the active interval; less sensitive to outliers.',
+  tipSignalSd: 'Overall spread of the signal values around the mean within the active interval.',
+  tipSignalMinMax: 'Lowest and highest signal values observed within the active interval.',
+  tipIntervalCount: 'Number of intervals between consecutive peaks (always equals peak count minus 1).',
+  tipIntervalMean: 'Average time or sample duration between two consecutive peaks.',
+  tipIntervalMedian: 'Middle interval duration; a robust indicator of typical cycle duration when outliers occur.',
+  tipIntervalSd: 'Variation in duration across peak-to-peak intervals (low value indicates regular rhythm).',
+  tipIntervalMinMax: 'Shortest and longest time or sample gap between two consecutive peaks.',
 
   modeAll: 'All cycles only',
   modeSummary: 'Mean + SD only',
@@ -598,6 +718,38 @@ const EN: Translations = {
   plot3DNeed3Cols: 'At least 3 numeric columns are required for the 3D chart.',
   plot3DControlsHint:
     'Drag to rotate · Scroll to zoom · Right-click to pan',
+
+  loading3D: 'Loading 3D view...',
+  camOverview: 'Overview',
+  camSide: 'Side view',
+  camTop: 'Top view',
+  camFollow: 'Follow playback',
+  snapshotJpg: 'Snapshot (JPG)',
+
+  view2DOverlay: '2D Overlay',
+  view3DRibbon: '3D Ribbon',
+  ribbonAria: '3D motion ribbon of normalized cycles (0–100%)',
+  ribbonControlsHint: 'Drag to rotate · Scroll to zoom · Gradient: 0% → 100%',
+  ribbonInsufficientTitle: 'Not enough cycles for 3D Ribbon',
+  ribbonInsufficientBody:
+    'Enable peak detection with at least 1 complete cycle (2 peaks) to build the 3D motion ribbon.',
+  backTo2D: 'Back to 2D Overlay',
+  ribbonDepthAxis: 'Cycles',
+  ribbonPeakHint: 'Rings = detected peaks',
+
+  mode3DTrajectory: '3D Trajectory',
+  mode3DWaterfall: '3D Waterfall',
+  waterfallAria: '3D waterfall landscape of consecutive cycles',
+  waterfallControlsHint: 'Drag to rotate · Scroll to zoom · Scanline tracks playback',
+  waterfallInsufficientTitle: 'Not enough cycles for 3D Waterfall',
+  waterfallInsufficientBody:
+    'Enable peak detection with at least 2 kept cycles (3 peaks) to generate the 3D surface.',
+  backToTrajectory: 'Back to 3D Trajectory',
+  waterfallCycleAxis: 'Cycle',
+  waterfallCyclesLabel: (n) => `${n} cycles in surface`,
+  waterfallScanActive: (cycleIdx, pct) => `Scanline: cycle ${cycleIdx} · ${pct}%`,
+  waterfallSnapshotSaved: 'Waterfall snapshot saved for PDF report & downloaded as JPG.',
+  ribbonSnapshotSaved: '3D ribbon snapshot saved for PDF report & downloaded as JPG.',
 };
 
 export const TRANSLATIONS: Record<AppLang, Translations> = {

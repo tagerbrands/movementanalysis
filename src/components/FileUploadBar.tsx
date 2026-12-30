@@ -9,7 +9,6 @@ interface FileUploadBarProps {
   activeSheetName: string;
   rowCount: number;
   columnCount: number;
-  duplicateHeaderCount: number;
   isLoading: boolean;
   error: string | null;
   onFileSelect: (file: File) => void;
@@ -24,7 +23,6 @@ export function FileUploadBar({
   activeSheetName,
   rowCount,
   columnCount,
-  duplicateHeaderCount,
   isLoading,
   error,
   onFileSelect,
@@ -160,16 +158,6 @@ export function FileUploadBar({
                 <span className="text-xs text-slate-500 whitespace-nowrap font-mono tabular-nums">
                   {columnCount} {t.columns}
                 </span>
-                {duplicateHeaderCount > 0 && (
-                  <>
-                    <span className="text-xs text-slate-300" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-xs text-slate-500 whitespace-nowrap">
-                      {t.duplicatesDistinguished}
-                    </span>
-                  </>
-                )}
               </div>
             </div>
           </div>
