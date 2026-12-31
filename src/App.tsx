@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { AxisLabelPicker, AxisPickerOption } from './components/AxisLabelPicker';
+import { BrandLogo } from './components/BrandLogo';
 import { ChartSidebar } from './components/ChartSidebar';
 import { CyclePlot } from './components/CyclePlot';
 import { FileUploadBar } from './components/FileUploadBar';
@@ -1309,8 +1310,9 @@ export default function App() {
         {/* Primary brand header (#663366) */}
         <header className="bg-[#663366] text-white">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
-            <h1 className="text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
-              {t.appTitle}
+            <h1 className="inline-flex items-center gap-1.5 text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
+              <BrandLogo size={24} variant="onDark" />
+              <span>{t.appTitle}</span>
             </h1>
             <div className="flex items-center gap-2 shrink-0">
               <button

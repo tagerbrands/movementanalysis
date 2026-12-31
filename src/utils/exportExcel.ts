@@ -9,6 +9,7 @@ import {
   PoincareResult,
   ROW_INDEX_ID,
 } from '../types/data';
+import { renderBrandLogoPngDataUrl } from './brandLogo';
 import { AppLang, TRANSLATIONS } from './i18n';
 import { sanitizeFileName } from './numberFormat';
 
@@ -526,16 +527,34 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
   const SUMMARY_TOTAL_COLS = 6;
   let curRow = 1;
 
-  // Title banner
+  // Title banner with brand cyclone logo
+  const logoPngUrl = renderBrandLogoPngDataUrl('onDark', 96);
+  const logoBase64 = logoPngUrl ? logoPngUrl.replace(/^data:image\/png;base64,/, '') : null;
+
   wsSummary.mergeCells(curRow, 1, curRow, SUMMARY_TOTAL_COLS);
   const bannerCell = wsSummary.getCell(curRow, 1);
   bannerCell.value = copy.summaryBanner;
   bannerCell.font = { name: FONT_NAME, size: 15, bold: true, color: { argb: C_WHITE } };
-  bannerCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  bannerCell.alignment = {
+    vertical: 'middle',
+    horizontal: 'left',
+    indent: logoBase64 ? 5 : 1,
+  };
   for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
     setFill(wsSummary.getCell(curRow, c), C_PRIMARY);
   }
   wsSummary.getRow(curRow).height = 32;
+  if (logoBase64) {
+    const logoImgId = wb.addImage({
+      base64: logoBase64,
+      extension: 'png',
+    });
+    wsSummary.addImage(logoImgId, {
+      tl: { col: 0.08, row: curRow - 1 + 0.19 },
+      ext: { width: 26, height: 26 },
+      editAs: 'oneCell',
+    });
+  }
   curRow++;
 
   // Subtitle row under banner

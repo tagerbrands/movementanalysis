@@ -14,6 +14,7 @@ import {
   DetectedPeak,
   IntervalRange,
 } from '../types/data';
+import { drawBrandLogoOnCanvas } from './brandLogo';
 import { AppLang } from './i18n';
 import {
   formatAxisTick,
@@ -189,11 +190,20 @@ export function renderStackedChartsCanvas(
   ctx.fillStyle = '#0076E0';
   ctx.fillRect(EXPORT_WIDTH * 0.92, 0, EXPORT_WIDTH * 0.08, 10);
 
-  // Metadata header
+  // Metadata header with brand cyclone logo
+  const logoSize = 48;
+  const headerTextX = OUTER_PAD_X + 20;
+  drawBrandLogoOnCanvas(ctx, headerTextX, 46, logoSize, 'onLight');
+
   ctx.fillStyle = '#663366';
   ctx.font = '700 44px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textBaseline = 'top';
-  ctx.fillText(title, OUTER_PAD_X + 20, 48, EXPORT_WIDTH - OUTER_PAD_X * 2 - 40);
+  ctx.fillText(
+    title,
+    headerTextX + logoSize + 14,
+    48,
+    EXPORT_WIDTH - OUTER_PAD_X * 2 - 40 - logoSize - 14
+  );
 
   const metaParts: string[] = [copy.appName];
   if (subtitle) metaParts.push(subtitle);
@@ -598,10 +608,18 @@ export function renderCycleChartCanvas(
   ctx.fillStyle = '#0076E0';
   ctx.fillRect(EXPORT_WIDTH * 0.92, 0, EXPORT_WIDTH * 0.08, 10);
 
+  const cycleLogoSize = 48;
+  drawBrandLogoOnCanvas(ctx, padX, 44, cycleLogoSize, 'onLight');
+
   ctx.fillStyle = '#663366';
   ctx.font = '700 44px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textBaseline = 'top';
-  ctx.fillText(`${title} — ${copy.cyclesTitleSuffix}`, padX, 46, EXPORT_WIDTH - padX * 2);
+  ctx.fillText(
+    `${title} — ${copy.cyclesTitleSuffix}`,
+    padX + cycleLogoSize + 14,
+    46,
+    EXPORT_WIDTH - padX * 2 - cycleLogoSize - 14
+  );
 
   const parts: string[] = [copy.appName];
   if (subtitle) parts.push(subtitle);

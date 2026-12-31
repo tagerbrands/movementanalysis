@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { drawBrandLogoOnCanvas } from './brandLogo';
 import { CanvasJpegAsset } from './exportChart';
 import { sanitizeFileName } from './numberFormat';
 
@@ -385,10 +386,13 @@ export function downloadBranded3DSnapshotJpg(options: {
     ctx.fillStyle = '#0076E0';
     ctx.fillRect(targetW * 0.88, 0, targetW * 0.12, 10);
 
+    const logoSize = 40;
+    drawBrandLogoOnCanvas(ctx, padX, 31, logoSize, 'onLight');
+
     ctx.fillStyle = '#663366';
     ctx.font = '700 36px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.textBaseline = 'top';
-    ctx.fillText(title, padX, 34, targetW - padX * 2);
+    ctx.fillText(title, padX + logoSize + 12, 34, targetW - padX * 2 - logoSize - 12);
 
     ctx.fillStyle = '#64748b';
     ctx.font = '400 21px "Plus Jakarta Sans", system-ui, sans-serif';

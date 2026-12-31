@@ -17,6 +17,7 @@ import {
   renderStackedChartsCanvas,
   StackedPlotExportItem,
 } from './exportChart';
+import { renderBrandLogoPngDataUrl } from './brandLogo';
 import { AppLang, TRANSLATIONS } from './i18n';
 import { formatTooltipNumber, sanitizeFileName } from './numberFormat';
 
@@ -509,10 +510,17 @@ export async function exportAnalysisReportPdf(
   doc.setFillColor(...BRAND_TEAL);
   doc.rect(PAGE_W * 0.84, bannerH, PAGE_W * 0.16, 1.5, 'F');
 
+  const logoPng = renderBrandLogoPngDataUrl('onDark', 128);
+  let titleOffsetX = MARGIN_X;
+  if (logoPng) {
+    doc.addImage(logoPng, 'PNG', MARGIN_X, 5.2, 8.2, 8.2);
+    titleOffsetX = MARGIN_X + 10.2;
+  }
+
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(17);
-  doc.text(copy.appName, MARGIN_X, 11.5);
+  doc.text(copy.appName, titleOffsetX, 11.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
