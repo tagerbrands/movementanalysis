@@ -16,6 +16,7 @@ export interface ExcelPlotSummaryItem {
   label: string;
   originalLabel?: string;
   inverted: boolean;
+  offset?: number;
   isActive: boolean;
 }
 
@@ -56,12 +57,12 @@ const DIRECTION_LABEL: Record<PeakSettings['direction'], string> = {
 };
 
 const STABILITY_DESCRIPTIONS = {
-  sd1: 'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een lage waarde betekent weinig variatie tussen opeenvolgende cycli.',
-  sd2: 'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een lage waarde betekent weinig variatie gedurende de gehele meting.',
+  sd1: 'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een hogere waarde betekent meer variatie tussen opeenvolgende cycli.',
+  sd2: 'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een hogere waarde betekent meer variatie gedurende de gehele meting.',
   ratio:
-    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een lage waarde wijst erop dat langzame schommelingen of trends overheersen t.o.v. plotselinge sprongen.',
+    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een hogere waarde wijst erop dat variatie tussen opvolgende cycli kleiner zijn dan de variatie van cycli die over de gehele meetreeks plaatsvindt.',
   lyapunov:
-    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Een lage waarde wijst op een hogere lokale dynamische stabiliteit.',
+    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Hoe lager deze waarde, hoe hoger de lokale dynamische stabiliteit.',
 };
 
 /**
@@ -109,11 +110,6 @@ function roundNum(val: number | null | undefined, digits = 6): number | '' {
 function invertVal(val: number | null): number | '' {
   if (val === null || !Number.isFinite(val)) return '';
   return val === 0 ? 0 : -val;
-}
-
-function rawOrEmpty(val: number | null): number | '' {
-  if (val === null || !Number.isFinite(val)) return '';
-  return val;
 }
 
 /**
@@ -198,12 +194,13 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
     ],
     [],
     ['ACTIEVE GRAFIEKEN & SIGNAALINVERSIES'],
-    ['Grafiek nr.', 'Weergavenaam', 'Oorspronkelijke naam', 'Signaalinversie', 'Actief voor analyse'],
+    ['Grafiek nr.', 'Weergavenaam', 'Oorspronkelijke naam', 'Signaalinversie', 'Offset', 'Actief voor analyse'],
     ...plotSummaries.map((p, idx) => [
       idx + 1,
       p.inverted ? `${p.label} (× −1)` : p.label,
       p.originalLabel ?? p.label,
       p.inverted ? 'Ja (× −1)' : 'Nee',
+      p.offset ?? 0,
       p.isActive ? 'Ja' : 'Nee',
     ]),
     [],
@@ -332,16 +329,27 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
   interface ExportNumericColSpec {
     col: ColumnMeta;
     invert: boolean;
+    offset: number;
     header: string;
   }
 
   const colSpecs: ExportNumericColSpec[] = [];
-  const plotInversionMap = new Map<string, { hasNormal: boolean; hasInverted: boolean }>();
+  const plotTransformsMap = new Map<string, { invert: boolean; offset: number; headerSuffix: string }[]>();
   for (const p of plotSummaries) {
-    const entry = plotInversionMap.get(p.colId) ?? { hasNormal: false, hasInverted: false };
-    if (p.inverted) entry.hasInverted = true;
-    else entry.hasNormal = true;
-    plotInversionMap.set(p.colId, entry);
+    const offset = p.offset ?? 0;
+    const key = `${p.inverted ? 'inv' : 'norm'}_${offset}`;
+    const list = plotTransformsMap.get(p.colId) ?? [];
+    if (!list.some((x) => `${x.invert ? 'inv' : 'norm'}_${x.offset}` === key)) {
+      const tags: string[] = [];
+      if (p.inverted) tags.push('× -1');
+      if (offset !== 0) tags.push(`offset ${offset > 0 ? '+' : ''}${offset}`);
+      list.push({
+        invert: p.inverted,
+        offset,
+        headerSuffix: tags.length > 0 ? ` (${tags.join(', ')})` : '',
+      });
+      plotTransformsMap.set(p.colId, list);
+    }
   }
 
   for (const col of allColumns) {
@@ -349,23 +357,16 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
     // Skip duplicating the exact X column ID (other duplicate-named X[s] columns ARE kept!)
     if (hasExplicitXCol && col.id === xColId) continue;
 
-    const invInfo = plotInversionMap.get(col.id);
-    if (invInfo?.hasInverted && !invInfo.hasNormal) {
-      const header = makeUniqueHeader(`${col.header} (× -1)`, col.letter, usedHeaders);
-      colSpecs.push({ col, invert: true, header });
-      numHeaders.push(header);
-    } else if (invInfo?.hasInverted && invInfo.hasNormal) {
-      // Plotted both ways simultaneously: export both clearly labeled
-      const normalHeader = makeUniqueHeader(col.header, col.letter, usedHeaders);
-      colSpecs.push({ col, invert: false, header: normalHeader });
-      numHeaders.push(normalHeader);
-
-      const invHeader = makeUniqueHeader(`${col.header} (× -1)`, col.letter, usedHeaders);
-      colSpecs.push({ col, invert: true, header: invHeader });
-      numHeaders.push(invHeader);
+    const transforms = plotTransformsMap.get(col.id);
+    if (transforms && transforms.length > 0) {
+      for (const tr of transforms) {
+        const header = makeUniqueHeader(`${col.header}${tr.headerSuffix}`, col.letter, usedHeaders);
+        colSpecs.push({ col, invert: tr.invert, offset: tr.offset, header });
+        numHeaders.push(header);
+      }
     } else {
       const header = makeUniqueHeader(col.header, col.letter, usedHeaders);
-      colSpecs.push({ col, invert: false, header });
+      colSpecs.push({ col, invert: false, offset: 0, header });
       numHeaders.push(header);
     }
   }
@@ -382,7 +383,17 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
     }
     for (const spec of colSpecs) {
       const v = spec.col.numericValues[r];
-      row.push(spec.invert ? invertVal(v) : rawOrEmpty(v));
+      if (v === null || !Number.isFinite(v)) {
+        row.push('');
+      } else {
+        const base = spec.invert ? invertVal(v) : v;
+        if (typeof base === 'number') {
+          const shifted = base + spec.offset;
+          row.push(shifted === 0 ? 0 : shifted);
+        } else {
+          row.push(base);
+        }
+      }
     }
     numericAoa.push(row);
   }

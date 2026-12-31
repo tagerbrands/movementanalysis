@@ -23,6 +23,7 @@ export interface PdfPlotSummaryItem {
   label: string;
   originalLabel?: string;
   inverted: boolean;
+  offset?: number;
   isActive: boolean;
   pointCount: number;
 }
@@ -95,12 +96,12 @@ const CYCLE_MODE_LABEL: Record<CycleDisplayMode, string> = {
 };
 
 const STABILITY_DESCRIPTIONS = {
-  sd1: 'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een lage waarde betekent weinig variatie tussen opeenvolgende cycli.',
-  sd2: 'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een lage waarde betekent weinig variatie gedurende de gehele meting.',
+  sd1: 'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een hogere waarde betekent meer variatie tussen opeenvolgende cycli.',
+  sd2: 'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een hogere waarde betekent meer variatie gedurende de gehele meting.',
   ratio:
-    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een lage waarde wijst erop dat langzame schommelingen of trends overheersen t.o.v. plotselinge sprongen.',
+    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een hogere waarde wijst erop dat variatie tussen opvolgende cycli kleiner zijn dan de variatie van cycli die over de gehele meetreeks plaatsvindt.',
   lyapunov:
-    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Een lage waarde wijst op een hogere lokale dynamische stabiliteit.',
+    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Hoe lager deze waarde, hoe hoger de lokale dynamische stabiliteit.',
 };
 
 /**
@@ -336,6 +337,9 @@ export async function exportAnalysisReportPdf(
         parts.push(`oorspr. ${p.originalLabel}`);
       }
       if (p.inverted) parts.push('geïnverteerd x -1');
+      if (p.offset && p.offset !== 0) {
+        parts.push(`offset ${p.offset > 0 ? '+' : ''}${fmtNum(p.offset)}`);
+      }
       if (p.isActive) parts.push('actief voor analyse');
       const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
       return `${idx + 1}. ${p.label}${suffix}`;

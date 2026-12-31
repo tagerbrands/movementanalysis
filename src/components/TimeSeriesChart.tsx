@@ -27,6 +27,14 @@ export interface ThresholdLineState {
   opacity: number;
 }
 
+export interface DistanceIntervalState {
+  /** Width of the interval expressed in X-axis units */
+  widthX: number;
+  /** Formatted label text, e.g. "0,45 s" or "12 samples" */
+  label: string;
+  opacity: number;
+}
+
 interface TimeSeriesChartProps {
   points: DataPoint[];
   peaks: DetectedPeak[];
@@ -42,12 +50,15 @@ interface TimeSeriesChartProps {
   fixedYAxisWidth?: number;
   playbackState?: PlaybackOverlayState | null;
   thresholdState?: ThresholdLineState | null;
+  distanceState?: DistanceIntervalState | null;
 }
 
 function createOverlayPlugin(
   playbackRef: React.MutableRefObject<PlaybackOverlayState | null>,
   thresholdRef: React.MutableRefObject<ThresholdLineState | null>,
-  thresholdLabelFnRef: React.MutableRefObject<(val: string) => string>
+  thresholdLabelFnRef: React.MutableRefObject<(val: string) => string>,
+  distanceRef: React.MutableRefObject<DistanceIntervalState | null>,
+  distanceLabelFnRef: React.MutableRefObject<(val: string) => string>
 ): Plugin<'line'> {
   return {
     id: 'interactiveOverlays',
@@ -112,6 +123,98 @@ function createOverlayPlugin(
         }
 
         ctx.restore();
+      }
+
+      // 1b. Live fading minimum-distance interval band (#0076E0)
+      const dist = distanceRef.current;
+      if (dist && dist.opacity > 0.01 && Number.isFinite(dist.widthX) && dist.widthX > 0) {
+        const xMin = xScale.min;
+        const xMax = xScale.max;
+        const centerX = (xMin + xMax) / 2;
+        const xStart = centerX - dist.widthX / 2;
+        const xEnd = centerX + dist.widthX / 2;
+        const pxStart = xScale.getPixelForValue(xStart);
+        const pxEnd = xScale.getPixelForValue(xEnd);
+        const op = Math.min(1, dist.opacity);
+
+        if (Number.isFinite(pxStart) && Number.isFinite(pxEnd)) {
+          const left = Math.min(pxStart, pxEnd);
+          const right = Math.max(pxStart, pxEnd);
+          const bandW = Math.max(right - left, 2);
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(chartArea.left, chartArea.top, chartArea.width, chartArea.height);
+          ctx.clip();
+
+          // Soft vertical band highlighting the minimum-distance window
+          ctx.fillStyle = `rgba(0, 118, 224, ${(op * 0.13).toFixed(3)})`;
+          ctx.fillRect(left, chartArea.top, bandW, chartArea.height);
+
+          // Dashed boundary lines on left and right edges
+          ctx.beginPath();
+          ctx.moveTo(left, chartArea.top);
+          ctx.lineTo(left, chartArea.bottom);
+          ctx.moveTo(right, chartArea.top);
+          ctx.lineTo(right, chartArea.bottom);
+          ctx.lineWidth = 1.75;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = `rgba(0, 118, 224, ${(op * 0.88).toFixed(3)})`;
+          ctx.stroke();
+
+          // Solid horizontal double-ended dimension bar near the top of the chart
+          const barY = Math.min(chartArea.bottom - 20, chartArea.top + 38);
+          ctx.setLineDash([]);
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = `rgba(0, 118, 224, ${op.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(left, barY);
+          ctx.lineTo(right, barY);
+          // End ticks
+          ctx.moveTo(left, barY - 6);
+          ctx.lineTo(left, barY + 6);
+          ctx.moveTo(right, barY - 6);
+          ctx.lineTo(right, barY + 6);
+          ctx.stroke();
+
+          // Arrow heads when wide enough
+          if (bandW >= 26) {
+            const ah = 5;
+            ctx.beginPath();
+            ctx.moveTo(left + ah, barY - ah * 0.7);
+            ctx.lineTo(left, barY);
+            ctx.lineTo(left + ah, barY + ah * 0.7);
+            ctx.moveTo(right - ah, barY - ah * 0.7);
+            ctx.lineTo(right, barY);
+            ctx.lineTo(right - ah, barY + ah * 0.7);
+            ctx.stroke();
+          }
+
+          // Label badge centered on the interval bar (or clamped inside chartArea)
+          const labelText = distanceLabelFnRef.current(dist.label);
+          ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
+          const textW = ctx.measureText(labelText).width;
+          const padX = 7;
+          const boxW = textW + padX * 2;
+          const boxH = 20;
+          const rawBoxX = (left + right) / 2 - boxW / 2;
+          const boxX = Math.max(
+            chartArea.left + 6,
+            Math.min(chartArea.right - boxW - 6, rawBoxX)
+          );
+          const boxY = Math.max(chartArea.top + 6, barY - boxH - 8);
+
+          ctx.fillStyle = `rgba(0, 118, 224, ${(op * 0.94).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.roundRect(boxX, boxY, boxW, boxH, 4);
+          ctx.fill();
+
+          ctx.fillStyle = `rgba(255, 255, 255, ${op.toFixed(3)})`;
+          ctx.textBaseline = 'middle';
+          ctx.fillText(labelText, boxX + padX, boxY + boxH / 2);
+
+          ctx.restore();
+        }
       }
 
       // 2. Hover crosshair (#0076E0)
@@ -214,6 +317,7 @@ export function TimeSeriesChart({
   fixedYAxisWidth = 64,
   playbackState = null,
   thresholdState = null,
+  distanceState = null,
 }: TimeSeriesChartProps) {
   const { t, isDark } = useAppSettings();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -222,10 +326,14 @@ export function TimeSeriesChart({
   labelsRef.current = { xLabel, yLabel };
   const thresholdLabelFnRef = useRef(t.thresholdLabel);
   thresholdLabelFnRef.current = t.thresholdLabel;
+  const distanceLabelFnRef = useRef(t.distanceIntervalLabel);
+  distanceLabelFnRef.current = t.distanceIntervalLabel;
   const playbackRef = useRef<PlaybackOverlayState | null>(playbackState);
   playbackRef.current = playbackState;
   const thresholdRef = useRef<ThresholdLineState | null>(thresholdState);
   thresholdRef.current = thresholdState;
+  const distanceRef = useRef<DistanceIntervalState | null>(distanceState);
+  distanceRef.current = distanceState;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -238,7 +346,13 @@ export function TimeSeriesChart({
       .filter((p) => p.direction === 'negative')
       .map((p) => ({ x: p.x, y: p.y }));
 
-    const overlayPlugin = createOverlayPlugin(playbackRef, thresholdRef, thresholdLabelFnRef);
+    const overlayPlugin = createOverlayPlugin(
+      playbackRef,
+      thresholdRef,
+      thresholdLabelFnRef,
+      distanceRef,
+      distanceLabelFnRef
+    );
 
     const chart = new Chart(canvas, {
       type: 'line',
@@ -470,7 +584,7 @@ export function TimeSeriesChart({
     const chart = chartRef.current;
     if (!chart) return;
     chart.draw();
-  }, [playbackState, thresholdState, t.thresholdLabel]);
+  }, [playbackState, thresholdState, distanceState, t.thresholdLabel, t.distanceIntervalLabel]);
 
   return (
     <div className={`relative w-full ${heightClass}`}>

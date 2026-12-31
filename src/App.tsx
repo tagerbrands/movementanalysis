@@ -1,16 +1,18 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  ChevronDown,
   Download,
   FileSpreadsheet,
   FileText,
   FlipVertical2,
   Globe,
-  LineChart,
   Loader2,
-  Minus,
   Moon,
+  PanelRightOpen,
   Plus,
   Sun,
+  Upload,
   X,
 } from 'lucide-react';
 import { AxisLabelPicker, AxisPickerOption } from './components/AxisLabelPicker';
@@ -24,6 +26,7 @@ import { PoincarePlot } from './components/PoincarePlot';
 
 const LazyPlot3D = lazy(() => import('./components/Plot3D'));
 import {
+  DistanceIntervalState,
   PlaybackOverlayState,
   ThresholdLineState,
   TimeSeriesChart,
@@ -41,6 +44,7 @@ import {
   IntervalRange,
   LoadedWorkbook,
   ParsedSheet,
+  PeakDistanceUnit,
   PeakSettings,
   ROW_INDEX_ID,
   VectorSignalDef,
@@ -59,7 +63,7 @@ import {
   parseDataFile,
 } from './utils/fileParser';
 import { AppLang, AppSettingsContext, TRANSLATIONS } from './utils/i18n';
-import { formatInteger } from './utils/numberFormat';
+import { formatInteger, formatTooltipNumber } from './utils/numberFormat';
 import { createSampleWorkbook } from './utils/sampleData';
 import {
   computeSmartPeakDefaults,
@@ -86,19 +90,39 @@ interface PlotSlot {
   id: string;
   yColId: string;
   inverted: boolean;
+  offset: number;
 }
 
-function invertNumericValues(values: (number | null)[]): (number | null)[] {
+function transformNumericValues(
+  values: (number | null)[],
+  inverted: boolean,
+  offset: number
+): (number | null)[] {
+  if (!inverted && offset === 0) return values;
   const out = new Array<number | null>(values.length);
   for (let i = 0; i < values.length; i++) {
     const v = values[i];
     if (v === null || !Number.isFinite(v)) {
       out[i] = null;
     } else {
-      out[i] = v === 0 ? 0 : -v;
+      const base = inverted ? (v === 0 ? 0 : -v) : v;
+      const shifted = base + offset;
+      out[i] = shifted === 0 ? 0 : shifted;
     }
   }
   return out;
+}
+
+function formatOffsetLabel(offset: number): string {
+  if (!Number.isFinite(offset) || offset === 0) return '';
+  return offset > 0 ? `+${formatTooltipNumber(offset)}` : formatTooltipNumber(offset);
+}
+
+function formatTransformSuffix(inverted: boolean, offset: number): string {
+  const parts: string[] = [];
+  if (inverted) parts.push('×−1');
+  if (offset !== 0) parts.push(formatOffsetLabel(offset));
+  return parts.length > 0 ? ` (${parts.join(', ')})` : '';
 }
 
 function getXBounds(sheet: ParsedSheet, xColId: string): IntervalRange {
@@ -228,6 +252,24 @@ export default function App() {
   const thresholdHoldTimerRef = useRef<number | null>(null);
   const thresholdFadeRafRef = useRef<number | null>(null);
 
+  // Live fading minimum-distance interval band state
+  const [distanceVisual, setDistanceVisual] = useState<{
+    value: number;
+    unit: PeakDistanceUnit;
+    opacity: number;
+  } | null>(null);
+  const distanceHoldTimerRef = useRef<number | null>(null);
+  const distanceFadeRafRef = useRef<number | null>(null);
+
+  // Right sidebar collapse state
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+
+  // Editable centered chart title (session-only override)
+  const [customChartTitle, setCustomChartTitle] = useState<string | null>(null);
+  const [isEditingChartTitle, setIsEditingChartTitle] = useState(false);
+  const [chartTitleDraft, setChartTitleDraft] = useState('');
+  const topFileInputRef = useRef<HTMLInputElement | null>(null);
+
   // Cycle overlay settings
   const [cycleDisplayMode, setCycleDisplayMode] = useState<CycleDisplayMode>('both');
   const [cycleViewMode, setCycleViewMode] = useState<'2d' | '3d'>('2d');
@@ -263,9 +305,23 @@ export default function App() {
     }
   }, []);
 
+  const clearDistanceTimers = useCallback(() => {
+    if (distanceHoldTimerRef.current !== null) {
+      window.clearTimeout(distanceHoldTimerRef.current);
+      distanceHoldTimerRef.current = null;
+    }
+    if (distanceFadeRafRef.current !== null) {
+      cancelAnimationFrame(distanceFadeRafRef.current);
+      distanceFadeRafRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
-    return () => clearThresholdTimers();
-  }, [clearThresholdTimers]);
+    return () => {
+      clearThresholdTimers();
+      clearDistanceTimers();
+    };
+  }, [clearThresholdTimers, clearDistanceTimers]);
 
   const handleThresholdAdjust = useCallback(
     (height: number | null) => {
@@ -297,6 +353,36 @@ export default function App() {
     [clearThresholdTimers]
   );
 
+  const handleDistanceAdjust = useCallback(
+    (distance: number, unit: PeakDistanceUnit) => {
+      clearDistanceTimers();
+
+      if (!Number.isFinite(distance) || distance <= 0) {
+        setDistanceVisual(null);
+        return;
+      }
+
+      setDistanceVisual({ value: distance, unit, opacity: 1 });
+
+      distanceHoldTimerRef.current = window.setTimeout(() => {
+        const fadeStart = performance.now();
+        const step = (now: number) => {
+          const progress = Math.min(1, (now - fadeStart) / THRESHOLD_FADE_MS);
+          const easedOpacity = Math.pow(1 - progress, 1.8);
+          if (progress >= 1 || easedOpacity <= 0.01) {
+            setDistanceVisual(null);
+            distanceFadeRafRef.current = null;
+            return;
+          }
+          setDistanceVisual({ value: distance, unit, opacity: easedOpacity });
+          distanceFadeRafRef.current = requestAnimationFrame(step);
+        };
+        distanceFadeRafRef.current = requestAnimationFrame(step);
+      }, THRESHOLD_HOLD_MS);
+    },
+    [clearDistanceTimers]
+  );
+
   const applySheet = useCallback(
     (sheet: ParsedSheet, enablePeaksByDefault = false) => {
       const defaultY = findDefaultYAxisId(sheet);
@@ -308,19 +394,23 @@ export default function App() {
 
       const accY = sheet.columns.find((c) => /acc[_\s-]?y/i.test(c.header) && c.isNumeric);
       const chosenY = accY ? accY.id : defaultY;
-      const initialSlot: PlotSlot = { id: 'plot_1', yColId: chosenY, inverted: false };
+      const initialSlot: PlotSlot = { id: 'plot_1', yColId: chosenY, inverted: false, offset: 0 };
 
       const smart3D = findSmartXYZDefaults(sheet.columns);
       const fallback3D = sheet.columns.filter((c) => c.isNumeric).map((c) => c.id);
       const p3 = smart3D.length >= 3 ? smart3D : fallback3D;
 
       clearThresholdTimers();
+      clearDistanceTimers();
       cached3DSnapshotRef.current = null;
       cachedWaterfallSnapshotRef.current = null;
       setThresholdVisual(null);
+      setDistanceVisual(null);
       setActiveSheet(sheet);
       setVectors(findAutoResultantVectors(sheet.columns));
       setColumnRenames({});
+      setCustomChartTitle(null);
+      setIsEditingChartTitle(false);
       setPlots([initialSlot]);
       setActivePlotId(initialSlot.id);
       setXColId(defaultX);
@@ -346,7 +436,7 @@ export default function App() {
         minProminence: null,
       });
     },
-    [clearThresholdTimers]
+    [clearThresholdTimers, clearDistanceTimers]
   );
 
   const handleFileSelect = useCallback(
@@ -512,12 +602,19 @@ export default function App() {
     if (!nextCol) return;
 
     const newId = `plot_${Date.now()}`;
-    setPlots((prev) => [...prev, { id: newId, yColId: nextCol.id, inverted: false }]);
+    setPlots((prev) => [...prev, { id: newId, yColId: nextCol.id, inverted: false, offset: 0 }]);
   }, [activeSheet, plots, allColumns]);
 
   const handleTogglePlotInvert = useCallback((plotId: string) => {
     setPlots((prev) =>
       prev.map((p) => (p.id === plotId ? { ...p, inverted: !p.inverted } : p))
+    );
+  }, []);
+
+  const handlePlotOffsetChange = useCallback((plotId: string, nextOffset: number) => {
+    const clean = Number.isFinite(nextOffset) && nextOffset !== 0 ? nextOffset : 0;
+    setPlots((prev) =>
+      prev.map((p) => (p.id === plotId ? { ...p, offset: clean } : p))
     );
   }, []);
 
@@ -574,9 +671,7 @@ export default function App() {
       const col = allColumns.find((c) => c.id === slot.yColId) ?? null;
       const palette = TRACE_COLORS[idx % TRACE_COLORS.length];
       const effectiveValues = col
-        ? slot.inverted
-          ? invertNumericValues(col.numericValues)
-          : col.numericValues
+        ? transformNumericValues(col.numericValues, slot.inverted, slot.offset)
         : [];
       const rangePoints = col
         ? extractPointsInRange(
@@ -610,17 +705,20 @@ export default function App() {
 
   const activeYCol = activePlotEntry?.col ?? null;
   const activeYInverted = Boolean(activePlotEntry?.slot.inverted);
+  const activeYOffset = activePlotEntry?.slot.offset ?? 0;
   const activeYValues = activePlotEntry?.effectiveValues ?? [];
   const activeYLabel = activeYCol?.header ?? 'Y';
-  const activeYDisplayLabel = activeYInverted ? `${activeYLabel} (×−1)` : activeYLabel;
+  const activeYLabelWithOffset =
+    activeYOffset !== 0 ? `${activeYLabel} (${formatOffsetLabel(activeYOffset)})` : activeYLabel;
+  const activeYDisplayLabel = `${activeYLabel}${formatTransformSuffix(activeYInverted, activeYOffset)}`;
 
   const activeYBounds = useMemo(() => {
     const pts = activePlotEntry?.rangePoints ?? [];
     if (pts.length === 0) {
       if (activeYCol?.min !== null && activeYCol?.min !== undefined && activeYCol?.max !== null && activeYCol?.max !== undefined) {
-        return activeYInverted
-          ? { min: -activeYCol.max, max: -activeYCol.min }
-          : { min: activeYCol.min, max: activeYCol.max };
+        const minBase = activeYInverted ? -activeYCol.max : activeYCol.min;
+        const maxBase = activeYInverted ? -activeYCol.min : activeYCol.max;
+        return { min: minBase + activeYOffset, max: maxBase + activeYOffset };
       }
       return { min: 0, max: 1 };
     }
@@ -632,7 +730,7 @@ export default function App() {
       if (y > max) max = y;
     }
     return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : { min: 0, max: 1 };
-  }, [activePlotEntry, activeYCol?.min, activeYCol?.max, activeYInverted]);
+  }, [activePlotEntry, activeYCol?.min, activeYCol?.max, activeYInverted, activeYOffset]);
 
   // Analysis computations strictly bound to the active plot's true (possibly inverted) values and shared interval
   const peakAnalysis = useMemo(() => {
@@ -755,6 +853,32 @@ export default function App() {
     };
   }, [thresholdVisual, peakSettings.enabled, peakSettings.direction]);
 
+  const distanceOverlay = useMemo<DistanceIntervalState | null>(() => {
+    if (!distanceVisual || !peakSettings.enabled || distanceVisual.value <= 0) return null;
+    const sampleCount = activePlotEntry?.rangePoints.length ?? 0;
+    const span = Math.max(interval.max - interval.min, 0);
+    const widthX =
+      distanceVisual.unit === 'samples'
+        ? sampleCount > 1 && span > 0
+          ? distanceVisual.value * (span / (sampleCount - 1))
+          : distanceVisual.value
+        : distanceVisual.value;
+    if (!Number.isFinite(widthX) || widthX <= 0) return null;
+    const unitLabel = distanceVisual.unit === 'samples' ? t.samplesUnit : 's';
+    return {
+      widthX,
+      label: `${formatTooltipNumber(distanceVisual.value)} ${unitLabel}`,
+      opacity: distanceVisual.opacity,
+    };
+  }, [
+    distanceVisual,
+    peakSettings.enabled,
+    activePlotEntry?.rangePoints.length,
+    interval.min,
+    interval.max,
+    t.samplesUnit,
+  ]);
+
   // Picker options with inline rename support
   const xPickerOptions = useMemo<AxisPickerOption[]>(() => {
     const opts: AxisPickerOption[] = [
@@ -816,7 +940,10 @@ export default function App() {
           points: downsampleLTTB(item.rangePoints, EXPORT_MAX_POINTS),
           peaks: isActive && peakSettings.enabled ? peakAnalysis.peaks : [],
           frequencyHz: isActive && peakSettings.enabled ? peakAnalysis.frequencyHz : null,
-          yLabel: item.col!.header,
+          yLabel:
+            item.slot.offset !== 0
+              ? `${item.col!.header} (${formatOffsetLabel(item.slot.offset)})`
+              : item.col!.header,
           color: item.color,
           fillColor: item.fillColor,
           totalInRange: item.rangePoints.length,
@@ -831,7 +958,7 @@ export default function App() {
       subtitleParts.push(activeSheet.name);
     }
 
-    const title =
+    const defaultTitle =
       exportItems.length === 1
         ? exportItems[0].inverted
           ? `${exportItems[0].yLabel} (×−1)`
@@ -839,6 +966,7 @@ export default function App() {
         : exportItems
             .map((e) => (e.inverted ? `${e.yLabel} (×−1)` : e.yLabel))
             .join('  ·  ');
+    const title = customChartTitle?.trim() || defaultTitle;
 
     exportStackedChartsAsJpg({
       plots: exportItems,
@@ -861,6 +989,7 @@ export default function App() {
     peakAnalysis.frequencyHz,
     xLabel,
     interval,
+    customChartTitle,
   ]);
 
   const handleExportCyclesJpg = useCallback(() => {
@@ -874,13 +1003,13 @@ export default function App() {
     exportCycleChartAsJpg({
       result: cycleAnalysis,
       displayMode: cycleDisplayMode,
-      yLabel: activeYCol.header,
-      title: activeYCol.header,
+      yLabel: activeYLabelWithOffset,
+      title: activeYLabelWithOffset,
       subtitle: subtitleParts.join('  ·  '),
       fileNameBase: activeYCol.header,
       inverted: activeYInverted,
     });
-  }, [workbook, activeSheet, activeYCol, cycleAnalysis, cycleDisplayMode, activeYInverted]);
+  }, [workbook, activeSheet, activeYCol, activeYLabelWithOffset, cycleAnalysis, cycleDisplayMode, activeYInverted]);
 
   const handleExportExcel = useCallback(async () => {
     if (!workbook || !activeSheet || !activeYCol || isExportingExcel) return;
@@ -896,6 +1025,7 @@ export default function App() {
             label: item.col!.header,
             originalLabel: rawCol?.header,
             inverted: item.slot.inverted,
+            offset: item.slot.offset,
             isActive: item.slot.id === activePlotEntry?.slot.id,
           };
         });
@@ -928,7 +1058,7 @@ export default function App() {
         xValues,
         rowCount: activeSheet.rowCount,
         allColumns,
-        yLabel: activeYCol.header,
+        yLabel: activeYLabelWithOffset,
         inverted: activeYInverted,
         interval,
         isIndexMode: xColId === ROW_INDEX_ID,
@@ -963,6 +1093,7 @@ export default function App() {
     xColId,
     xLabel,
     xValues,
+    activeYLabelWithOffset,
     activeYInverted,
     interval,
     peakSettings,
@@ -1044,7 +1175,10 @@ export default function App() {
             points: downsampleLTTB(item.rangePoints, EXPORT_MAX_POINTS),
             peaks: isActive && peakSettings.enabled ? peakAnalysis.peaks : [],
             frequencyHz: isActive && peakSettings.enabled ? peakAnalysis.frequencyHz : null,
-            yLabel: item.col!.header,
+            yLabel:
+              item.slot.offset !== 0
+                ? `${item.col!.header} (${formatOffsetLabel(item.slot.offset)})`
+                : item.col!.header,
             color: item.color,
             fillColor: item.fillColor,
             totalInRange: item.rangePoints.length,
@@ -1060,6 +1194,7 @@ export default function App() {
             label: item.col!.header,
             originalLabel: rawCol?.header,
             inverted: item.slot.inverted,
+            offset: item.slot.offset,
             isActive: item.slot.id === activePlotEntry?.slot.id,
             pointCount: item.rangePoints.length,
           };
@@ -1090,7 +1225,7 @@ export default function App() {
         xOriginalLabel,
         interval,
         isIndexMode: xColId === ROW_INDEX_ID,
-        activeYLabel,
+        activeYLabel: activeYLabelWithOffset,
         activeYInverted,
         plotSummaries,
         stackedExportItems,
@@ -1128,7 +1263,7 @@ export default function App() {
     xColId,
     xLabel,
     interval,
-    activeYLabel,
+    activeYLabelWithOffset,
     activeYInverted,
     cycleAnalysis,
     cycleDisplayMode,
@@ -1203,118 +1338,248 @@ export default function App() {
           </div>
         </header>
 
-        {/* Centered export bar directly underneath the header */}
-        <nav
-          aria-label={t.exportsAria}
-          className="border-b border-slate-200 bg-white/90 px-5 py-2.5 sm:px-8"
-        >
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleExportJpg}
-              disabled={!activeSheet || !canExportAny}
-              className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#E5007D] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#c4006b] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.jpgExport}
-            </button>
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              disabled={!activeSheet || !canExportAny || isExportingPdf}
-              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#663366]/35 bg-[#f5edf5]/70 px-3.5 py-1.5 text-xs font-semibold text-[#663366] transition-colors hover:bg-[#f5edf5] dark:border-[#dfa6df]/55 dark:bg-[#7c3f7c]/35 dark:text-[#f5dcf5] dark:hover:bg-[#7c3f7c]/55 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
-            >
-              {isExportingPdf ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {t.pdfExport}
-            </button>
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={!activeSheet || !canExportAny || isExportingExcel}
-              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#339933]/40 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#339933] transition-colors hover:bg-[#339933]/10 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
-            >
-              {isExportingExcel ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {t.excelExport}
-            </button>
-          </div>
-        </nav>
+        {/* Hidden file input triggered by 'Ander bestand' in the top menu bar */}
+        <input
+          ref={topFileInputRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          className="sr-only"
+          aria-label={t.chooseFileAria}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFileSelect(file);
+            e.target.value = '';
+          }}
+        />
+
+        {/* Top action bar: file buttons left, export buttons centered (hidden on home screen) */}
+        {activeSheet && (
+          <nav
+            aria-label={t.exportsAria}
+            className="border-b border-slate-200 bg-white/90 px-5 py-2.5 sm:px-8"
+          >
+            <div className="mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-2.5 md:grid-cols-[1fr_auto_1fr]">
+              {/* Left-aligned file actions */}
+              <div className="flex flex-wrap items-center justify-center gap-2 md:justify-start">
+                <button
+                  type="button"
+                  onClick={() => topFileInputRef.current?.click()}
+                  disabled={isLoading}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.otherFile}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadSample}
+                  disabled={isLoading}
+                  className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap"
+                >
+                  {t.loadSampleData}
+                </button>
+              </div>
+
+              {/* Centered export actions */}
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleExportJpg}
+                  disabled={!canExportAny}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#E5007D] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#c4006b] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.jpgExport}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  disabled={!canExportAny || isExportingPdf}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#663366] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#532953] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                >
+                  {isExportingPdf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {t.pdfExport}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  disabled={!canExportAny || isExportingExcel}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#257D25] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1e661e] dark:bg-[#2a862a] dark:hover:bg-[#237023] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                >
+                  {isExportingExcel ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {t.excelExport}
+                </button>
+              </div>
+
+              {/* Right spacer to keep exports strictly centered on desktop */}
+              <div className="hidden md:block" aria-hidden="true" />
+            </div>
+          </nav>
+        )}
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-5 py-6 sm:px-8 sm:py-7">
           <div className="flex flex-col gap-5">
-          {/* 1. Bestandsupload (as-dropdowns verwijderd uit de topbalk) */}
-          <FileUploadBar
-            workbook={workbook}
-            activeSheetName={activeSheet?.name ?? ''}
-            rowCount={activeSheet?.rowCount ?? 0}
-            columnCount={activeSheet?.columns.length ?? 0}
-            isLoading={isLoading}
-            error={error}
-            onFileSelect={handleFileSelect}
-            onSheetChange={handleSheetChange}
-            onLoadSample={handleLoadSample}
-          />
+          {!activeSheet && (
+            <>
+              <section className="rounded-lg border border-slate-200 bg-white px-5 py-4 text-center sm:px-6">
+                <p className="text-sm font-medium text-slate-700 sm:text-base">
+                  {t.datasetIntroPrompt}
+                </p>
+              </section>
+
+              <FileUploadBar
+                workbook={workbook}
+                activeSheetName=""
+                rowCount={0}
+                columnCount={0}
+                isLoading={isLoading}
+                error={error}
+                onFileSelect={handleFileSelect}
+                onSheetChange={handleSheetChange}
+                onLoadSample={handleLoadSample}
+              />
+            </>
+          )}
+
+          {activeSheet && error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 sm:px-5"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
 
           {/* 2. Gestapelde hoofdgrafieken (1–4) met directe as-selectie + rechter zijmenu */}
-          {activeSheet ? (
+          {activeSheet && (
             <>
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_300px] xl:grid-cols-[1fr_320px] items-start">
+              <div
+                className={`grid grid-cols-1 gap-5 items-start ${
+                  isSidebarOpen ? 'lg:grid-cols-[1fr_300px] xl:grid-cols-[1fr_320px]' : ''
+                }`}
+              >
                 <section
                   aria-label={t.chartsAria}
                   className="min-w-0 rounded-lg border border-slate-200 bg-white p-5 sm:p-6"
                 >
-                  {/* Stack controls header */}
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-baseline gap-2.5 min-w-0">
-                      <h2 className="text-base font-semibold tracking-tight text-[#663366]">
-                        {plots.length === 1 ? activeYDisplayLabel : t.nCharts(plots.length)}
-                      </h2>
-                      {peakSettings.enabled && peakAnalysis.peaks.length > 0 && (
-                        <span className="text-xs font-mono tabular-nums text-[#E5007D] whitespace-nowrap">
-                          {t.peaksCountShort(peakAnalysis.peaks.length)}
-                          {peakAnalysis.frequencyHz !== null
-                            ? ` · ${
-                                lang === 'nl'
-                                  ? peakAnalysis.frequencyHz.toFixed(2).replace('.', ',')
-                                  : peakAnalysis.frequencyHz.toFixed(2)
-                              } Hz`
-                            : ''}
+                  {/* Top metadata row: loaded filename left (+ sheet selector), + & sidebar toggle right */}
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 text-xs text-slate-500">
+                        {isLoading ? (
+                          <Loader2
+                            className="h-3.5 w-3.5 shrink-0 animate-spin text-[#663366]"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <FileSpreadsheet
+                            className="h-3.5 w-3.5 shrink-0 text-[#663366]"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="truncate font-medium text-slate-700 max-w-[260px] sm:max-w-[420px]">
+                          {workbook?.fileName}
                         </span>
+                      </div>
+                      {workbook && workbook.sheetNames.length > 1 && (
+                        <div className="relative shrink-0">
+                          <select
+                            value={activeSheet.name}
+                            onChange={(e) => handleSheetChange(e.target.value)}
+                            aria-label={t.chooseSheetAria}
+                            className="appearance-none rounded-md border border-slate-300 bg-white pl-2.5 pr-7 py-0.5 text-xs font-medium text-slate-800 transition-colors hover:border-slate-400 focus:border-[#0076E0] focus:outline-none"
+                          >
+                            {workbook.sheetNames.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500"
+                            aria-hidden="true"
+                          />
+                        </div>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs text-slate-400 mr-1 hidden sm:inline">
-                        {t.axisHint}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePlot(plots[plots.length - 1].id)}
-                        disabled={plots.length <= 1}
-                        aria-label={t.removeBottomChartAria}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
-                      >
-                        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t.chartBtn}
-                      </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={handleAddPlot}
                         disabled={plots.length >= MAX_PLOTS}
                         aria-label={t.addChartAria}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#663366]/35 bg-[#f5edf5]/60 px-2.5 py-1 text-xs font-medium text-[#663366] transition-colors hover:bg-[#f5edf5] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                        title={`${t.addChartAria} (${plots.length}/${MAX_PLOTS})`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#663366]/35 bg-[#f5edf5]/60 text-sm font-semibold text-[#663366] transition-colors hover:bg-[#f5edf5] disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t.chartBtn} ({plots.length}/{MAX_PLOTS})
+                        <Plus className="h-4 w-4" aria-hidden="true" />
                       </button>
+                      {!isSidebarOpen && (
+                        <button
+                          type="button"
+                          onClick={() => setIsSidebarOpen(true)}
+                          aria-label={t.showSidebar}
+                          title={t.showSidebar}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-[#663366]"
+                        >
+                          <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
+                  </div>
+
+                  {/* Centered editable chart title directly above the chart */}
+                  <div className="mb-3 flex justify-center px-2">
+                    {isEditingChartTitle ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={chartTitleDraft}
+                        aria-label={t.editChartTitleAria}
+                        onChange={(e) => setChartTitleDraft(e.target.value)}
+                        onBlur={() => {
+                          const trimmed = chartTitleDraft.trim();
+                          setCustomChartTitle(trimmed || null);
+                          setIsEditingChartTitle(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            const trimmed = chartTitleDraft.trim();
+                            setCustomChartTitle(trimmed || null);
+                            setIsEditingChartTitle(false);
+                          } else if (e.key === 'Escape') {
+                            setIsEditingChartTitle(false);
+                          }
+                        }}
+                        className="w-full max-w-md rounded-md border border-[#0076E0] bg-white px-3 py-1 text-center text-base font-semibold tracking-tight text-[#663366] focus:outline-none focus:ring-2 focus:ring-[#0076E0]/20"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const currentTitle =
+                            customChartTitle ??
+                            (plots.length === 1 ? activeYDisplayLabel : t.nCharts(plots.length));
+                          setChartTitleDraft(currentTitle);
+                          setIsEditingChartTitle(true);
+                        }}
+                        title={t.editChartTitleAria}
+                        aria-label={t.editChartTitleAria}
+                        className="max-w-full rounded px-2 py-0.5 text-center text-base font-semibold tracking-tight text-[#663366] transition-colors hover:bg-[#f5edf5]/60 truncate"
+                      >
+                        {customChartTitle ??
+                          (plots.length === 1 ? activeYDisplayLabel : t.nCharts(plots.length))}
+                      </button>
+                    )}
                   </div>
 
                   {/* Stacked plots with aligned Y-axes and clickable axis labels */}
@@ -1354,7 +1619,7 @@ export default function App() {
                                 />
                                 <span className="font-medium text-slate-700 truncate">
                                   {colLabel}
-                                  {entry.slot.inverted ? ' (×−1)' : ''}
+                                  {formatTransformSuffix(entry.slot.inverted, entry.slot.offset)}
                                 </span>
                                 {isActivePlot && (
                                   <span className="text-[#E5007D] font-medium shrink-0">
@@ -1388,7 +1653,7 @@ export default function App() {
                                   }`}
                                 >
                                   <FlipVertical2 className="h-3 w-3" aria-hidden="true" />
-                                  ×−1
+                                  {t.invertButtonLabel}
                                 </button>
                                 <button
                                   type="button"
@@ -1422,7 +1687,7 @@ export default function App() {
                                 }`}
                               >
                                 <FlipVertical2 className="h-3 w-3" aria-hidden="true" />
-                                ×−1
+                                {t.invertButtonLabel}
                               </button>
                             </div>
                           )}
@@ -1430,7 +1695,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5 min-w-0">
                             {/* Clickable vertical Y-axis label */}
                             <AxisLabelPicker
-                              label={entry.slot.inverted ? `${colLabel} (×−1)` : colLabel}
+                              label={`${colLabel}${formatTransformSuffix(entry.slot.inverted, entry.slot.offset)}`}
                               value={entry.slot.yColId}
                               options={yPickerOptions}
                               orientation="y"
@@ -1448,7 +1713,7 @@ export default function App() {
                                     isActivePlot && peakSettings.enabled ? peakAnalysis.peaks : []
                                   }
                                   xLabel={xLabel}
-                                  yLabel={entry.slot.inverted ? `${colLabel} (×−1)` : colLabel}
+                                  yLabel={`${colLabel}${formatTransformSuffix(entry.slot.inverted, entry.slot.offset)}`}
                                   interval={interval}
                                   isMonotonic={isXMonotonic}
                                   lineColor={entry.color}
@@ -1458,6 +1723,7 @@ export default function App() {
                                   fixedYAxisWidth={66}
                                   playbackState={overlay}
                                   thresholdState={isActivePlot ? thresholdOverlay : null}
+                                  distanceState={isActivePlot ? distanceOverlay : null}
                                 />
                               ) : (
                                 <div
@@ -1515,21 +1781,32 @@ export default function App() {
                   />
                 </section>
 
-                {/* Rechter zijmenu: Creëer resultante bovenaan, piekdetectie eronder */}
-                <ChartSidebar
-                  settings={peakSettings}
-                  analysis={peakAnalysis}
-                  yBounds={activeYBounds}
-                  activePlotLabel={activeYDisplayLabel}
-                  onSettingsChange={setPeakSettings}
-                  onThresholdAdjust={handleThresholdAdjust}
-                  sourceColumns={rawSheetColumns}
-                  vectors={vectors}
-                  activeYColId={activePlotSlot?.yColId ?? ''}
-                  onAddVector={handleAddVector}
-                  onRemoveVector={handleRemoveVector}
-                  onSelectVector={handleSelectVectorOnActive}
-                />
+                {/* Rechter zijmenu: Creëer resultante bovenaan, offset & piekdetectie eronder */}
+                {isSidebarOpen && (
+                  <ChartSidebar
+                    settings={peakSettings}
+                    yBounds={activeYBounds}
+                    activePlotLabel={activeYDisplayLabel}
+                    activePlotOffset={activeYOffset}
+                    xIntervalSpan={Math.max(interval.max - interval.min, 0)}
+                    visibleSampleCount={activePlotEntry?.rangePoints.length ?? 0}
+                    onPlotOffsetChange={(nextOffset) => {
+                      if (activePlotSlot) {
+                        handlePlotOffsetChange(activePlotSlot.id, nextOffset);
+                      }
+                    }}
+                    onSettingsChange={setPeakSettings}
+                    onThresholdAdjust={handleThresholdAdjust}
+                    onDistanceAdjust={handleDistanceAdjust}
+                    onHideSidebar={() => setIsSidebarOpen(false)}
+                    sourceColumns={rawSheetColumns}
+                    vectors={vectors}
+                    activeYColId={activePlotSlot?.yColId ?? ''}
+                    onAddVector={handleAddVector}
+                    onRemoveVector={handleRemoveVector}
+                    onSelectVector={handleSelectVectorOnActive}
+                  />
+                )}
               </div>
 
               {/* 3. Vervolganalyses (modulaire tabbladen) */}
@@ -1572,16 +1849,13 @@ export default function App() {
 
                 <div className="p-5 sm:p-6">
                   {activeTab === 'peaks' && (
-                    <PeakControlsPanel
-                      peaksEnabled={peakSettings.enabled}
-                      analysis={peakAnalysis}
-                    />
+                    <PeakControlsPanel analysis={peakAnalysis} />
                   )}
 
                   {activeTab === 'cycles' && (
                     <CyclePlot
                       result={cycleAnalysis}
-                      yLabel={activeYLabel}
+                      yLabel={activeYLabelWithOffset}
                       displayMode={cycleDisplayMode}
                       onDisplayModeChange={setCycleDisplayMode}
                       filterOutliers={filterOutliers}
@@ -1651,21 +1925,6 @@ export default function App() {
                 </div>
               </section>
             </>
-          ) : (
-            <section
-              aria-label={t.emptyDatasetTitle}
-              className="flex min-h-[300px] flex-col items-center justify-center rounded-lg border border-slate-200 bg-white px-6 py-12 text-center"
-            >
-              <LineChart className="mb-3 h-7 w-7 text-[#663366]/60" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-[#663366]">
-                {t.emptyDatasetTitle}
-              </h2>
-              <p className="mt-1.5 max-w-md text-sm text-slate-500">
-                {t.emptyDatasetBodyPrefix}
-                <span className="font-medium text-slate-700">{t.loadSampleData}</span>
-                {t.emptyDatasetBodySuffix}
-              </p>
-            </section>
           )}
           </div>
         </main>

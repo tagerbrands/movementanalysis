@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Plus, Sigma, Trash2, X } from 'lucide-react';
+import { ChevronDown, PanelRightClose, Plus, Sigma, Trash2, X } from 'lucide-react';
 import {
   ColumnMeta,
-  PeakAnalysisResult,
-  PeakDirection,
   PeakDistanceUnit,
   PeakSettings,
   VectorSignalDef,
@@ -14,11 +12,16 @@ import { useAppSettings } from '../utils/i18n';
 
 interface ChartSidebarProps {
   settings: PeakSettings;
-  analysis: PeakAnalysisResult;
   yBounds: { min: number; max: number };
   activePlotLabel: string;
+  activePlotOffset: number;
+  xIntervalSpan: number;
+  visibleSampleCount: number;
+  onPlotOffsetChange: (nextOffset: number) => void;
   onSettingsChange: (next: PeakSettings) => void;
   onThresholdAdjust: (height: number | null) => void;
+  onDistanceAdjust: (distance: number, unit: PeakDistanceUnit) => void;
+  onHideSidebar?: () => void;
   /** Resultant vector creation */
   sourceColumns: ColumnMeta[];
   vectors: VectorSignalDef[];
@@ -30,11 +33,16 @@ interface ChartSidebarProps {
 
 export function ChartSidebar({
   settings,
-  analysis,
   yBounds,
   activePlotLabel,
+  activePlotOffset,
+  xIntervalSpan,
+  visibleSampleCount,
+  onPlotOffsetChange,
   onSettingsChange,
   onThresholdAdjust,
+  onDistanceAdjust,
+  onHideSidebar,
   sourceColumns,
   vectors,
   activeYColId,
@@ -50,7 +58,12 @@ export function ChartSidebar({
   const [promDraft, setPromDraft] = useState(
     settings.minProminence !== null ? String(settings.minProminence) : ''
   );
+  const [offsetDraft, setOffsetDraft] = useState(
+    activePlotOffset === 0 ? '0' : String(activePlotOffset)
+  );
   const [focusedHeight, setFocusedHeight] = useState(false);
+  const [focusedDist, setFocusedDist] = useState(false);
+  const [focusedOffset, setFocusedOffset] = useState(false);
 
   // Resultante creator state (smart X/Y/Z defaults)
   const [isResultantOpen, setIsResultantOpen] = useState(false);
@@ -80,12 +93,20 @@ export function ChartSidebar({
   }, [settings.minHeight, focusedHeight]);
 
   useEffect(() => {
-    setDistDraft(String(settings.minDistance));
-  }, [settings.minDistance]);
+    if (!focusedDist) {
+      setDistDraft(String(settings.minDistance));
+    }
+  }, [settings.minDistance, focusedDist]);
 
   useEffect(() => {
     setPromDraft(settings.minProminence !== null ? String(settings.minProminence) : '');
   }, [settings.minProminence]);
+
+  useEffect(() => {
+    if (!focusedOffset) {
+      setOffsetDraft(activePlotOffset === 0 ? '0' : String(activePlotOffset));
+    }
+  }, [activePlotOffset, focusedOffset]);
 
   const sliderBounds = useMemo(() => {
     const rawMin = Number.isFinite(yBounds.min) ? yBounds.min : 0;
@@ -135,13 +156,53 @@ export function ChartSidebar({
     applyHeight(rounded);
   };
 
+  const distanceSliderBounds = useMemo(() => {
+    if (settings.minDistanceUnit === 'samples') {
+      const baseMax = Math.max(20, Math.round(visibleSampleCount * 0.5));
+      const max = Math.max(baseMax, Math.ceil(settings.minDistance));
+      return { min: 0, max, step: 1 };
+    }
+    const baseMax =
+      xIntervalSpan > 0
+        ? Number(Math.max(0.2, xIntervalSpan * 0.5).toPrecision(3))
+        : 1;
+    const max = Math.max(baseMax, settings.minDistance);
+    return {
+      min: 0,
+      max,
+      step: computeRangeStep(0, max),
+    };
+  }, [settings.minDistanceUnit, settings.minDistance, visibleSampleCount, xIntervalSpan]);
+
+  const distanceSliderValue = useMemo(
+    () => Math.max(distanceSliderBounds.min, Math.min(distanceSliderBounds.max, settings.minDistance)),
+    [distanceSliderBounds.min, distanceSliderBounds.max, settings.minDistance]
+  );
+
+  const applyDistance = (nextDistance: number, unit: PeakDistanceUnit = settings.minDistanceUnit) => {
+    onSettingsChange({ ...settings, minDistance: nextDistance, minDistanceUnit: unit });
+    onDistanceAdjust(nextDistance, unit);
+  };
+
   const commitDistance = (raw: string) => {
     const parsed = parseNumericValue(raw);
     if (parsed !== null && parsed >= 0) {
-      onSettingsChange({ ...settings, minDistance: parsed });
+      setDistDraft(String(parsed));
+      applyDistance(parsed);
     } else {
       setDistDraft(String(settings.minDistance));
     }
+  };
+
+  const handleSliderDistance = (raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    const rounded =
+      settings.minDistanceUnit === 'samples'
+        ? Math.round(parsed)
+        : Number(parsed.toPrecision(3));
+    setDistDraft(String(rounded));
+    applyDistance(rounded);
   };
 
   const commitProminence = (raw: string) => {
@@ -154,6 +215,22 @@ export function ChartSidebar({
       onSettingsChange({ ...settings, minProminence: parsed });
     } else {
       setPromDraft(settings.minProminence !== null ? String(settings.minProminence) : '');
+    }
+  };
+
+  const commitOffset = (raw: string) => {
+    if (raw.trim() === '') {
+      setOffsetDraft('0');
+      onPlotOffsetChange(0);
+      return;
+    }
+    const parsed = parseNumericValue(raw);
+    if (parsed !== null && Number.isFinite(parsed)) {
+      const normalized = parsed === 0 ? 0 : parsed;
+      setOffsetDraft(String(normalized));
+      onPlotOffsetChange(normalized);
+    } else {
+      setOffsetDraft(activePlotOffset === 0 ? '0' : String(activePlotOffset));
     }
   };
 
@@ -188,21 +265,34 @@ export function ChartSidebar({
       aria-label={t.sidebarAria}
       className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-5"
     >
-      {/* Top action: Creëer resultante */}
+      {/* Top action: Creëer resultante + subtle hide toggle */}
       <div className="flex flex-col gap-2.5 pb-4 border-b border-slate-100">
-        <button
-          type="button"
-          onClick={() => setIsResultantOpen((prev) => !prev)}
-          disabled={numericCols.length < 2}
-          className={`inline-flex w-full items-center justify-center gap-2 rounded-md border px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-45 whitespace-nowrap ${
-            isResultantOpen
-              ? 'border-[#0076E0] bg-[#ebf5fe] text-[#0076E0]'
-              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <Sigma className="h-4 w-4" aria-hidden="true" />
-          {t.createResultant}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsResultantOpen((prev) => !prev)}
+            disabled={numericCols.length < 2}
+            className={`inline-flex flex-1 min-w-0 items-center justify-center gap-2 rounded-md border px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-45 whitespace-nowrap ${
+              isResultantOpen
+                ? 'border-[#0076E0] bg-[#ebf5fe] text-[#0076E0]'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <Sigma className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t.createResultant}</span>
+          </button>
+          {onHideSidebar && (
+            <button
+              type="button"
+              onClick={onHideSidebar}
+              aria-label={t.hideSidebar}
+              title={t.hideSidebar}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-[#663366]"
+            >
+              <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
 
         {isResultantOpen && (
           <form
@@ -319,6 +409,59 @@ export function ChartSidebar({
         )}
       </div>
 
+      {/* Signal offset section */}
+      <div className="flex flex-col gap-1.5 pb-4 border-b border-slate-100">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="signal-offset-input" className="text-sm font-semibold text-[#663366]">
+            {t.signalOffset}
+          </label>
+          {activePlotOffset !== 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setOffsetDraft('0');
+                onPlotOffsetChange(0);
+              }}
+              className="text-[11px] font-medium text-[#0076E0] hover:underline"
+            >
+              {t.offsetReset}
+            </button>
+          )}
+        </div>
+        <input
+          id="signal-offset-input"
+          type="text"
+          inputMode="decimal"
+          value={offsetDraft}
+          placeholder="0"
+          onFocus={() => setFocusedOffset(true)}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setOffsetDraft(raw);
+            if (raw.trim() === '') {
+              onPlotOffsetChange(0);
+              return;
+            }
+            const parsed = parseNumericValue(raw);
+            if (parsed !== null && Number.isFinite(parsed)) {
+              onPlotOffsetChange(parsed === 0 ? 0 : parsed);
+            }
+          }}
+          onBlur={(e) => {
+            setFocusedOffset(false);
+            commitOffset(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              commitOffset(e.currentTarget.value);
+              e.currentTarget.blur();
+            }
+          }}
+          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#0076E0] focus:outline-none focus:ring-2 focus:ring-[#0076E0]/20"
+        />
+        <p className="text-[11px] text-slate-400 leading-snug">{t.offsetHint}</p>
+      </div>
+
       {/* Piekdetectie section directly underneath */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
@@ -336,34 +479,6 @@ export function ChartSidebar({
             className="h-4 w-4 rounded border-slate-300 accent-[#663366] focus:ring-[#0076E0]/30"
           />
         </label>
-      </div>
-
-      {/* Piekrichting */}
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium text-slate-600">{t.peakDirection}</span>
-        <div className="grid grid-cols-3 rounded-md bg-slate-100 p-0.5">
-          {(
-            [
-              { value: 'positive', label: t.dirPositive },
-              { value: 'negative', label: t.dirNegative },
-              { value: 'both', label: t.dirBoth },
-            ] as { value: PeakDirection; label: string }[]
-          ).map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              disabled={!settings.enabled}
-              onClick={() => onSettingsChange({ ...settings, direction: opt.value })}
-              className={`rounded px-2 py-1.5 text-xs font-medium transition-colors disabled:opacity-45 whitespace-nowrap ${
-                settings.direction === opt.value
-                  ? 'bg-[#663366] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Minimale piekhoogte */}
@@ -439,7 +554,7 @@ export function ChartSidebar({
       </div>
 
       {/* Minimale afstand */}
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <label htmlFor="min-peak-dist" className="text-xs font-medium text-slate-600">
           {t.minDistance}
         </label>
@@ -450,8 +565,19 @@ export function ChartSidebar({
             inputMode="decimal"
             disabled={!settings.enabled}
             value={distDraft}
-            onChange={(e) => setDistDraft(e.target.value)}
-            onBlur={(e) => commitDistance(e.target.value)}
+            onFocus={() => setFocusedDist(true)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setDistDraft(raw);
+              const parsed = parseNumericValue(raw);
+              if (parsed !== null && parsed >= 0) {
+                applyDistance(parsed);
+              }
+            }}
+            onBlur={(e) => {
+              setFocusedDist(false);
+              commitDistance(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 commitDistance(e.currentTarget.value);
@@ -463,18 +589,37 @@ export function ChartSidebar({
           <select
             value={settings.minDistanceUnit}
             disabled={!settings.enabled}
-            onChange={(e) =>
-              onSettingsChange({
-                ...settings,
-                minDistanceUnit: e.target.value as PeakDistanceUnit,
-              })
-            }
+            onChange={(e) => {
+              const nextUnit = e.target.value as PeakDistanceUnit;
+              applyDistance(settings.minDistance, nextUnit);
+            }}
             aria-label={t.minDistanceUnitAria}
             className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 focus:border-[#0076E0] focus:outline-none focus:ring-2 focus:ring-[#0076E0]/20 disabled:bg-slate-50 disabled:text-slate-400"
           >
             <option value="seconds">s</option>
             <option value="samples">{t.samplesUnit}</option>
           </select>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <input
+            type="range"
+            min={distanceSliderBounds.min}
+            max={distanceSliderBounds.max}
+            step={distanceSliderBounds.step}
+            value={distanceSliderValue}
+            disabled={!settings.enabled}
+            aria-label={t.minDistanceSliderAria}
+            onChange={(e) => handleSliderDistance(e.target.value)}
+            className="w-full h-1.5 cursor-pointer appearance-none rounded-full bg-slate-200 accent-[#0076E0] disabled:opacity-40"
+          />
+          <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-400">
+            <span>{formatTooltipNumber(distanceSliderBounds.min)}</span>
+            <span>
+              {formatTooltipNumber(distanceSliderBounds.max)}{' '}
+              {settings.minDistanceUnit === 'seconds' ? 's' : t.samplesUnit}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -500,21 +645,6 @@ export function ChartSidebar({
           }}
           className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-sm tabular-nums text-slate-900 placeholder:font-sans placeholder:text-xs placeholder:text-slate-400 focus:border-[#0076E0] focus:outline-none focus:ring-2 focus:ring-[#0076E0]/20 disabled:bg-slate-50 disabled:text-slate-400"
         />
-      </div>
-
-      {/* Compact live summary */}
-      <div className="flex items-center justify-between text-xs border-t border-slate-100 pt-3 font-mono tabular-nums">
-        <span className="text-slate-600 font-sans">
-          <span className="font-mono font-semibold text-[#663366]">
-            {settings.enabled ? analysis.peaks.length : 0}
-          </span>{' '}
-          {t.peaksWord}
-        </span>
-        <span className="font-semibold text-[#008387]">
-          {settings.enabled && analysis.frequencyHz !== null
-            ? `${formatTooltipNumber(analysis.frequencyHz)} Hz`
-            : '—'}
-        </span>
       </div>
     </aside>
   );

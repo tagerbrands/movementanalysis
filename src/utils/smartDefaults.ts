@@ -35,6 +35,30 @@ export function findSmartXYZDefaults(columns: ColumnMeta[]): string[] {
   const numeric = columns.filter((c) => c.isNumeric && !c.isVirtual);
   if (numeric.length === 0) return [];
 
+  // 1. Explicitly prioritize columns containing acc.x, acc.y, acc.z (including numbered variants like acc.x1)
+  const accGroups = new Map<string, Partial<Record<'x' | 'y' | 'z', string>>>();
+  const accFirst: Partial<Record<'x' | 'y' | 'z', string>> = {};
+  for (const col of numeric) {
+    const match = col.header.match(/acc\.([xyz])(\d*)/i);
+    if (!match) continue;
+    const axis = match[1].toLowerCase() as 'x' | 'y' | 'z';
+    const numKey = match[2] ?? '';
+    const group = accGroups.get(numKey) ?? {};
+    if (!group[axis]) group[axis] = col.id;
+    accGroups.set(numKey, group);
+    if (!accFirst[axis]) accFirst[axis] = col.id;
+  }
+
+  for (const entry of accGroups.values()) {
+    if (entry.x && entry.y && entry.z) {
+      return [entry.x, entry.y, entry.z];
+    }
+  }
+  if (accFirst.x && accFirst.y && accFirst.z) {
+    return [accFirst.x, accFirst.y, accFirst.z];
+  }
+
+  // 2. General X/Y/Z triple detection (prefers ACC, then GYRO, then any matching prefix)
   const groups = new Map<string, Partial<Record<'x' | 'y' | 'z', string>>>();
   for (const col of numeric) {
     const token = parseAxisTripleToken(col.header);
@@ -46,7 +70,6 @@ export function findSmartXYZDefaults(columns: ColumnMeta[]): string[] {
     groups.set(token.prefix, entry);
   }
 
-  // Score complete X/Y/Z triples, preferring ACC then GYRO
   const completeTriples: { prefix: string; ids: [string, string, string]; score: number }[] = [];
   for (const [prefix, entry] of groups.entries()) {
     if (entry.x && entry.y && entry.z) {
@@ -62,7 +85,7 @@ export function findSmartXYZDefaults(columns: ColumnMeta[]): string[] {
     return completeTriples[0].ids;
   }
 
-  // Fallback to first 3 numeric non-time columns (or 2 if only 2 exist)
+  // 3. Fallback to first 3 numeric non-time columns (or 2 if only 2 exist)
   const nonTime = numeric.filter((c) => !isLikelyTimeHeader(c.header));
   const pool = nonTime.length >= 2 ? nonTime : numeric;
   return pool.slice(0, Math.min(3, pool.length)).map((c) => c.id);

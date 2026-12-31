@@ -18,6 +18,7 @@ export interface Translations {
   dropToImport: string;
   dragDropPrompt: string;
   supportedFormats: string;
+  datasetIntroPrompt: string;
   chooseFile: string;
   otherFile: string;
   loadSampleData: string;
@@ -45,8 +46,14 @@ export interface Translations {
   pickSignal: string;
   activeForAnalysis: string;
   invertSignalAria: (label: string) => string;
+  invertButtonLabel: string;
   invertActiveTitle: string;
   invertInactiveTitle: string;
+  hideSidebar: string;
+  showSidebar: string;
+  editChartTitleAria: string;
+  activeIntervalLabel: string;
+  tipActiveInterval: string;
   closeChartAria: (label: string) => string;
   noValidPoints: string;
   pickOrRenameY: string;
@@ -96,6 +103,9 @@ export interface Translations {
   resultantDefault: string;
   calculate: string;
   removeVectorAria: (name: string) => string;
+  signalOffset: string;
+  offsetReset: string;
+  offsetHint: string;
   peakDetection: string;
   on: string;
   off: string;
@@ -108,6 +118,7 @@ export interface Translations {
   noThreshold: string;
   minHeightSliderAria: string;
   minDistance: string;
+  minDistanceSliderAria: string;
   minDistanceUnitAria: string;
   samplesUnit: string;
   prominenceOptional: string;
@@ -117,6 +128,7 @@ export interface Translations {
   positivePeak: string;
   negativePeak: string;
   thresholdLabel: (val: string) => string;
+  distanceIntervalLabel: (val: string) => string;
   chartAriaLabel: (yLabel: string, xLabel: string) => string;
   // Tabs
   analysesAria: string;
@@ -259,7 +271,8 @@ const NL: Translations = {
   readingFile: 'Bestand wordt ingelezen...',
   dropToImport: 'Laat het bestand los om te importeren',
   dragDropPrompt: 'Sleep een Excel- of CSV-bestand hierheen',
-  supportedFormats: 'Ondersteunt .xlsx, .xls en .csv — dubbele kolomnamen blijven behouden.',
+  supportedFormats: 'Ondersteunt .xlsx, .xls en .csv.',
+  datasetIntroPrompt: 'Voer hier een dataset in met minimaal 2 kolommen: tijd en data.',
   chooseFile: 'Kies bestand',
   otherFile: 'Ander bestand',
   loadSampleData: 'Laad voorbeelddata',
@@ -287,8 +300,14 @@ const NL: Translations = {
   pickSignal: 'Kies signaal',
   activeForAnalysis: '· actief voor analyse',
   invertSignalAria: (label) => `Inverteer signaal ${label} (×−1)`,
+  invertButtonLabel: 'Inverteren',
   invertActiveTitle: 'Inversie actief (× −1) — klik om te herstellen',
   invertInactiveTitle: 'Signaal inverteren (× −1)',
+  hideSidebar: 'Verberg zijmenu',
+  showSidebar: 'Toon zijmenu',
+  editChartTitleAria: 'Klik om grafiektitel aan te passen',
+  activeIntervalLabel: 'Interval',
+  tipActiveInterval: 'Totale duur van het actieve tijdsinterval dat voor de grafiek en berekeningen wordt gebruikt.',
   closeChartAria: (label) => `Sluit grafiek ${label}`,
   noValidPoints: 'Geen geldige meetpunten binnen dit interval.',
   pickOrRenameY: 'Kies of hernoem Y-as signaal',
@@ -340,6 +359,9 @@ const NL: Translations = {
   resultantDefault: 'Resultante',
   calculate: 'Bereken',
   removeVectorAria: (name) => `Verwijder ${name}`,
+  signalOffset: 'Offset',
+  offsetReset: 'Reset',
+  offsetHint: 'Verschuift de Y-waarden van de actieve grafiek.',
   peakDetection: 'Piekdetectie',
   on: 'Aan',
   off: 'Uit',
@@ -352,6 +374,7 @@ const NL: Translations = {
   noThreshold: 'Geen drempel',
   minHeightSliderAria: 'Minimale piekhoogte slider',
   minDistance: 'Minimale afstand',
+  minDistanceSliderAria: 'Minimale afstand slider',
   minDistanceUnitAria: 'Eenheid voor minimale afstand',
   samplesUnit: 'samples',
   prominenceOptional: 'Prominentie (optioneel)',
@@ -361,6 +384,7 @@ const NL: Translations = {
   positivePeak: 'Positieve piek',
   negativePeak: 'Negatieve piek',
   thresholdLabel: (val) => `Drempel ${val}`,
+  distanceIntervalLabel: (val) => `Afstand ${val}`,
   chartAriaLabel: (yLabel, xLabel) => `Lijngrafiek van ${yLabel} uitgezet tegen ${xLabel}`,
 
   analysesAria: 'Signaal- en bewegingsanalyses',
@@ -434,13 +458,13 @@ const NL: Translations = {
   colUnit: 'Eenheid / Notatie',
   unitRatio: 'verhouding',
   descSd1:
-    'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een lage waarde betekent weinig variatie tussen opeenvolgende cycli.',
+    'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een hogere waarde betekent meer variatie tussen opeenvolgende cycli.',
   descSd2:
-    'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een lage waarde betekent weinig variatie gedurende de gehele meting.',
+    'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een hogere waarde betekent meer variatie gedurende de gehele meting.',
   descRatio:
-    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een lage waarde wijst erop dat langzame schommelingen of trends overheersen t.o.v. plotselinge sprongen.',
+    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een hogere waarde wijst erop dat variatie tussen opvolgende cycli kleiner zijn dan de variatie van cycli die over de gehele meetreeks plaatsvindt.',
   descLyapunov:
-    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Een lage waarde wijst op een hogere lokale dynamische stabiliteit.',
+    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Hoe lager deze waarde, hoe hoger de lokale dynamische stabiliteit.',
   stabilityCaption:
     'De tabel toont SD1, SD2 en SD1/SD2 op basis van de Poincaré-intervallen en de Short-term Largest Lyapunov Exponent (Rosenstein-schatting) op het actieve tijdsinterval.',
   poincareIntervalsTitle: 'Intervallen (Iₙ₊₁ vs Iₙ)',
@@ -513,7 +537,8 @@ const EN: Translations = {
   readingFile: 'Reading file...',
   dropToImport: 'Drop the file to import',
   dragDropPrompt: 'Drag and drop an Excel or CSV file here',
-  supportedFormats: 'Supports .xlsx, .xls and .csv — duplicate column headers are preserved.',
+  supportedFormats: 'Supports .xlsx, .xls and .csv.',
+  datasetIntroPrompt: 'Enter a dataset here with at least 2 columns: time and data.',
   chooseFile: 'Choose file',
   otherFile: 'Another file',
   loadSampleData: 'Load sample data',
@@ -541,8 +566,14 @@ const EN: Translations = {
   pickSignal: 'Select signal',
   activeForAnalysis: '· active for analysis',
   invertSignalAria: (label) => `Invert signal ${label} (×−1)`,
+  invertButtonLabel: 'Invert',
   invertActiveTitle: 'Inversion active (× −1) — click to restore',
   invertInactiveTitle: 'Invert signal (× −1)',
+  hideSidebar: 'Hide sidebar',
+  showSidebar: 'Show sidebar',
+  editChartTitleAria: 'Click to edit chart title',
+  activeIntervalLabel: 'Interval',
+  tipActiveInterval: 'Total duration of the active time interval used for the chart and calculations.',
   closeChartAria: (label) => `Close chart ${label}`,
   noValidPoints: 'No valid data points within this interval.',
   pickOrRenameY: 'Select or rename Y-axis signal',
@@ -594,6 +625,9 @@ const EN: Translations = {
   resultantDefault: 'Resultant',
   calculate: 'Compute',
   removeVectorAria: (name) => `Remove ${name}`,
+  signalOffset: 'Offset',
+  offsetReset: 'Reset',
+  offsetHint: 'Shifts the Y values of the active chart.',
   peakDetection: 'Peak detection',
   on: 'On',
   off: 'Off',
@@ -606,6 +640,7 @@ const EN: Translations = {
   noThreshold: 'No threshold',
   minHeightSliderAria: 'Minimum peak height slider',
   minDistance: 'Minimum distance',
+  minDistanceSliderAria: 'Minimum distance slider',
   minDistanceUnitAria: 'Unit for minimum distance',
   samplesUnit: 'samples',
   prominenceOptional: 'Prominence (optional)',
@@ -615,6 +650,7 @@ const EN: Translations = {
   positivePeak: 'Positive peak',
   negativePeak: 'Negative peak',
   thresholdLabel: (val) => `Threshold ${val}`,
+  distanceIntervalLabel: (val) => `Distance ${val}`,
   chartAriaLabel: (yLabel, xLabel) => `Line chart of ${yLabel} versus ${xLabel}`,
 
   analysesAria: 'Signal and motion analyses',
@@ -688,13 +724,13 @@ const EN: Translations = {
   colUnit: 'Unit / Notation',
   unitRatio: 'ratio',
   descSd1:
-    'Measures how strongly consecutive cycles differ from each other. A low value indicates little variation between consecutive cycles.',
+    'Measures how strongly consecutive cycles differ from each other. A higher value indicates greater variation between successive cycles.',
   descSd2:
-    'Measures how much cycles vary across the entire recording. A low value indicates little variation throughout the entire measurement.',
+    'Measures how much cycles vary across the entire recording. A higher value indicates more variation throughout the entire measurement.',
   descRatio:
-    'Expresses the ratio between short-term and long-term variability. A low value indicates that slow drifts or trends dominate over sudden jumps.',
+    'Expresses the ratio between short-term and long-term variability. A higher value indicates that the variation between successive cycles is smaller than the variation of cycles occurring across the entire measurement series.',
   descLyapunov:
-    'Indicates how rapidly small differences between similar movement trajectories diverge. A low value points to higher local dynamic stability.',
+    'Indicates how rapidly small differences between similar movement trajectories diverge. A lower value indicates higher local dynamic stability.',
   stabilityCaption:
     'The table shows SD1, SD2 and SD1/SD2 based on the Poincaré intervals and the Short-term Largest Lyapunov Exponent (Rosenstein estimate) on the active time interval.',
   poincareIntervalsTitle: 'Intervals (Iₙ₊₁ vs Iₙ)',

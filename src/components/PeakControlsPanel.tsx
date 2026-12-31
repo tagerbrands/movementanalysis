@@ -1,15 +1,19 @@
 import { Info } from 'lucide-react';
 import { DescriptiveStats, PeakAnalysisResult } from '../types/data';
 import { useAppSettings } from '../utils/i18n';
-import { formatInteger, formatTooltipNumber } from '../utils/numberFormat';
+import { formatInteger } from '../utils/numberFormat';
 
 interface PeakControlsPanelProps {
-  peaksEnabled: boolean;
   analysis: PeakAnalysisResult;
 }
 
-function fmt(val: number | null): string {
-  return val === null || !Number.isFinite(val) ? '—' : formatTooltipNumber(val);
+function fmt(val: number | null, lang: 'nl' | 'en'): string {
+  if (val === null || !Number.isFinite(val)) return '—';
+  const rounded = Math.abs(val) < 1e-12 ? 0 : val;
+  return new Intl.NumberFormat(lang === 'nl' ? 'nl-NL' : 'en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
+  }).format(rounded);
 }
 
 function InfoLabel({
@@ -50,67 +54,78 @@ interface StatRowTips {
   minMax: string;
 }
 
+interface ExtraRowDef {
+  label: string;
+  value: string;
+  tooltip: string;
+  emphasize?: boolean;
+}
+
 function StatsBlock({
   title,
   stats,
   tips,
-  extraRow,
+  lang,
+  extraRows = [],
 }: {
   title: string;
   stats: DescriptiveStats;
   tips: StatRowTips;
-  extraRow?: { label: string; value: string; tooltip: string; emphasize?: boolean };
+  lang: 'nl' | 'en';
+  extraRows?: ExtraRowDef[];
 }) {
   const { t } = useAppSettings();
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 font-sans">
       <h4 className="mb-2.5 text-xs font-semibold text-[#663366]">
         <InfoLabel label={title} tooltip={tips.block} />
       </h4>
-      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-xs">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-xs font-sans">
         <dt className="text-slate-500">
           <InfoLabel label={t.count} tooltip={tips.count} />
         </dt>
-        <dd className="font-mono tabular-nums text-right text-slate-900">
+        <dd className="tabular-nums text-right text-slate-900">
           {formatInteger(stats.count)}
         </dd>
 
-        {extraRow && (
-          <>
-            <dt className={extraRow.emphasize ? 'font-medium text-slate-700' : 'text-slate-500'}>
-              <InfoLabel label={extraRow.label} tooltip={extraRow.tooltip} />
+        {extraRows.map((row) => (
+          <div key={row.label} className="contents">
+            <dt className={row.emphasize ? 'font-medium text-slate-700' : 'text-slate-500'}>
+              <InfoLabel label={row.label} tooltip={row.tooltip} />
             </dt>
             <dd
-              className={`font-mono tabular-nums text-right ${
-                extraRow.emphasize ? 'font-semibold text-[#E5007D]' : 'text-slate-900'
+              className={`tabular-nums text-right ${
+                row.emphasize ? 'font-semibold text-[#E5007D]' : 'text-slate-900'
               }`}
             >
-              {extraRow.value}
+              {row.value}
             </dd>
-          </>
-        )}
+          </div>
+        ))}
 
         <dt className="text-slate-500">
           <InfoLabel label={t.mean} tooltip={tips.mean} />
         </dt>
-        <dd className="font-mono tabular-nums text-right text-slate-900">{fmt(stats.mean)}</dd>
+        <dd className="tabular-nums text-right text-slate-900">{fmt(stats.mean, lang)}</dd>
 
         <dt className="text-slate-500">
           <InfoLabel label={t.median} tooltip={tips.median} />
         </dt>
-        <dd className="font-mono tabular-nums text-right text-slate-900">{fmt(stats.median)}</dd>
+        <dd className="tabular-nums text-right text-slate-900">{fmt(stats.median, lang)}</dd>
 
         <dt className="text-slate-500">
           <InfoLabel label={t.standardDeviation} tooltip={tips.sd} />
         </dt>
-        <dd className="font-mono tabular-nums text-right text-slate-900">{fmt(stats.sd)}</dd>
+        <dd className="tabular-nums text-right text-slate-900">{fmt(stats.sd, lang)}</dd>
 
         <dt className="text-slate-500">
           <InfoLabel label={t.minMax} tooltip={tips.minMax} />
         </dt>
-        <dd className="font-mono tabular-nums text-right text-slate-900">
-          {stats.min !== null && stats.max !== null ? `${fmt(stats.min)} / ${fmt(stats.max)}` : '—'}
+        <dd className="tabular-nums text-right text-slate-900">
+          {stats.min !== null && stats.max !== null
+            ? `${fmt(stats.min, lang)} / ${fmt(stats.max, lang)}`
+            : '—'}
         </dd>
       </dl>
     </div>
@@ -118,30 +133,18 @@ function StatsBlock({
 }
 
 export function PeakControlsPanel({
-  peaksEnabled,
   analysis,
 }: PeakControlsPanelProps) {
-  const { t } = useAppSettings();
+  const { t, lang } = useAppSettings();
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-baseline gap-2.5 pb-4 border-b border-slate-100">
-        <h3 className="text-base font-semibold text-[#663366]">
-          {t.statsHeading}
-        </h3>
-        <span className="text-xs text-slate-500 font-mono tabular-nums">
-          {peaksEnabled
-            ? t.statsPeaksSummary(analysis.peaks.length, fmt(analysis.intervalDuration))
-            : t.statsPeaksDisabled}
-        </span>
-      </div>
-
-      {/* Descriptive statistics & global frequency */}
+    <div className="flex flex-col gap-5 font-sans">
+      {/* Descriptive statistics, active interval & global frequency */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3 md:gap-8">
         <StatsBlock
           title={t.peaksTitle}
           stats={analysis.peakStats}
+          lang={lang}
           tips={{
             block: t.tipBlockPeaks,
             count: t.tipPeakCount,
@@ -150,18 +153,21 @@ export function PeakControlsPanel({
             sd: t.tipPeakSd,
             minMax: t.tipPeakMinMax,
           }}
-          extraRow={{
-            label: t.globalFrequency,
-            value: analysis.frequencyHz !== null ? `${fmt(analysis.frequencyHz)} Hz` : '—',
-            tooltip: t.tipGlobalFrequency,
-            emphasize: true,
-          }}
+          extraRows={[
+            {
+              label: t.globalFrequency,
+              value: analysis.frequencyHz !== null ? `${fmt(analysis.frequencyHz, lang)} Hz` : '—',
+              tooltip: t.tipGlobalFrequency,
+              emphasize: true,
+            },
+          ]}
         />
 
         <div className="md:border-l md:border-slate-100 md:pl-8">
           <StatsBlock
             title={t.signalActiveIntervalTitle}
             stats={analysis.signalStats}
+            lang={lang}
             tips={{
               block: t.tipBlockSignal,
               count: t.tipSignalCount,
@@ -170,6 +176,13 @@ export function PeakControlsPanel({
               sd: t.tipSignalSd,
               minMax: t.tipSignalMinMax,
             }}
+            extraRows={[
+              {
+                label: t.activeIntervalLabel,
+                value: fmt(analysis.intervalDuration, lang),
+                tooltip: t.tipActiveInterval,
+              },
+            ]}
           />
         </div>
 
@@ -177,6 +190,7 @@ export function PeakControlsPanel({
           <StatsBlock
             title={t.intervalsTitle}
             stats={analysis.intervalStats}
+            lang={lang}
             tips={{
               block: t.tipBlockIntervals,
               count: t.tipIntervalCount,
