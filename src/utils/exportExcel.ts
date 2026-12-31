@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   ColumnMeta,
   CycleAnalysisResult,
@@ -9,6 +9,7 @@ import {
   PoincareResult,
   ROW_INDEX_ID,
 } from '../types/data';
+import { AppLang, TRANSLATIONS } from './i18n';
 import { sanitizeFileName } from './numberFormat';
 
 export interface ExcelPlotSummaryItem {
@@ -48,29 +49,310 @@ export interface ExportExcelOptions {
   poincareIntervals: PoincareResult;
   poincareAmplitudes: PoincareResult;
   lyapunovResult: LyapunovResult;
+  lang?: AppLang;
 }
 
-const DIRECTION_LABEL: Record<PeakSettings['direction'], string> = {
-  positive: 'Positief',
-  negative: 'Negatief',
-  both: 'Beide (positief en negatief)',
+// App brand palette (ARGB hex without '#' for ExcelJS)
+const C_PRIMARY = 'FF663366';
+const C_MAGENTA = 'FFE5007D';
+const C_BLUE = 'FF0076E0';
+const C_TEAL = 'FF008387';
+const C_GREEN = 'FF339933';
+const C_TINT = 'FFF5EDF5';
+const C_ZEBRA = 'FFF8F9FB';
+const C_BLUE_TINT = 'FFEBF4FD';
+const C_BORDER = 'FFD8DEE6';
+const C_BORDER_STRONG = 'FF663366';
+const C_WHITE = 'FFFFFFFF';
+const C_TEXT = 'FF1E293B';
+const C_MUTED = 'FF64748B';
+
+const FONT_NAME = 'Calibri';
+
+const THIN_BORDER: Partial<ExcelJS.Border> = {
+  style: 'thin',
+  color: { argb: C_BORDER },
 };
 
-const STABILITY_DESCRIPTIONS = {
-  sd1: 'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een hogere waarde betekent meer variatie tussen opeenvolgende cycli.',
-  sd2: 'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een hogere waarde betekent meer variatie gedurende de gehele meting.',
-  ratio:
-    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een hogere waarde wijst erop dat variatie tussen opvolgende cycli kleiner zijn dan de variatie van cycli die over de gehele meetreeks plaatsvindt.',
-  lyapunov:
-    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Hoe lager deze waarde, hoe hoger de lokale dynamische stabiliteit.',
+const ALL_THIN_BORDERS: Partial<ExcelJS.Borders> = {
+  top: THIN_BORDER,
+  left: THIN_BORDER,
+  bottom: THIN_BORDER,
+  right: THIN_BORDER,
 };
+
+const SECTION_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: C_BORDER } },
+  left: { style: 'medium', color: { argb: C_BORDER_STRONG } },
+  bottom: { style: 'thin', color: { argb: C_BORDER_STRONG } },
+  right: { style: 'thin', color: { argb: C_BORDER } },
+};
+
+const HEADER_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: C_PRIMARY } },
+  left: { style: 'thin', color: { argb: 'FF844D84' } },
+  bottom: { style: 'medium', color: { argb: C_MAGENTA } },
+  right: { style: 'thin', color: { argb: 'FF844D84' } },
+};
+
+const BLUE_HEADER_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: C_BLUE } },
+  left: { style: 'thin', color: { argb: 'FF3A94E8' } },
+  bottom: { style: 'medium', color: { argb: C_TEAL } },
+  right: { style: 'thin', color: { argb: 'FF3A94E8' } },
+};
+
+function getExcelCopy(lang: AppLang) {
+  const t = TRANSLATIONS[lang];
+  if (lang === 'en') {
+    return {
+      locale: 'en-US',
+      appName: 'Data Analysis',
+      wbComments: 'Multi-tab analysis report exported from Data Analysis',
+      defaultSheet: 'Sheet',
+      defaultCol: (letter: string) => `Column ${letter}`,
+      dupColSuffix: (letter: string) => `column ${letter}`,
+      sheets: {
+        summary: 'Summary',
+        numeric: 'Numeric_Data',
+        peaks: 'Peaks',
+        cycles: 'Cycles_0_100',
+        stability: 'Stability',
+      },
+      directionLabel: {
+        positive: 'Positive',
+        negative: 'Negative',
+        both: 'Both (positive and negative)',
+      } as Record<PeakSettings['direction'], string>,
+      summaryBanner: 'DATA ANALYSIS — SUMMARY & SETTINGS',
+      summarySubtitle: (f: string, dt: string) => `Source file: ${f}  |  Export date: ${dt}`,
+      exportDate: 'Export date',
+      sourceFile: 'Source file',
+      intervalStart: 'Time interval start',
+      intervalEnd: 'Time interval end',
+      intervalDuration: (unit: string) => `Interval duration (${unit})`,
+      timelineAxis: 'Timeline (X-axis)',
+      origPrefix: (s: string) => `original: ${s}`,
+      yes: 'Yes',
+      yesInv: 'Yes (× −1)',
+      no: 'No',
+      none: 'None',
+      na: 'N/A',
+      enabled: 'Enabled',
+      disabled: 'Disabled',
+      secPlots: 'ACTIVE CHARTS & SIGNAL INVERSIONS',
+      plotCols: ['Chart no.', 'Display name', 'Original name', 'Signal inversion', 'Offset', 'Active for analysis'],
+      secResultants: 'RESULTANT DEFINITIONS',
+      resultantCols: ['Name', 'Formula', 'Source columns'],
+      status: 'Status',
+      noResultant: 'No resultant created',
+      secPeakSettings: 'PEAK DETECTION SETTINGS',
+      peakDirection: 'Peak direction',
+      minPeakHeight: 'Minimum peak height',
+      minDistance: 'Minimum distance',
+      minProminence: 'Minimum prominence',
+      secSignalStats: 'SIGNAL STATISTICS (ACTIVE INTERVAL)',
+      activeSignal: 'Active signal',
+      pointCount: 'Number of data points',
+      mean: 'Mean',
+      median: 'Median',
+      sd: 'Standard deviation (SD)',
+      min: 'Minimum',
+      max: 'Maximum',
+      secPeakStats: 'PEAK STATISTICS',
+      peakCount: 'Peak count',
+      globalFreq: 'Global frequency (Hz)',
+      meanPeak: 'Mean peak value',
+      medianPeak: 'Median peak value',
+      sdPeak: 'SD peak value',
+      minPeak: 'Minimum peak value',
+      maxPeak: 'Maximum peak value',
+      secIntervalStats: 'PEAK-TO-PEAK INTERVALS',
+      intervalCount: 'Interval count',
+      meanInterval: 'Mean interval',
+      medianInterval: 'Median interval',
+      sdInterval: 'SD interval',
+      minInterval: 'Minimum interval',
+      maxInterval: 'Maximum interval',
+      secCycles: 'CYCLE ANALYSIS (0–100%)',
+      keptCycles: 'Kept cycles',
+      excludedOutliers: 'Excluded outliers',
+      medianCycleDur: 'Median cycle duration',
+      excludedCycleList: 'Excluded outlier cycles',
+      cycleLabel: (idx: number) => `Cycle ${idx}`,
+      cycleDurNote: (idx: number, dur: number) => `Cycle ${idx} (duration ${dur})`,
+      secStability: 'STABILITY (POINCARÉ INTERVALS & LYAPUNOV)',
+      stabilityCols: ['Metric', 'Value', 'Unit / Notation', 'Description'],
+      unitRatio: 'ratio',
+      descSd1: t.descSd1,
+      descSd2: t.descSd2,
+      descRatio: t.descRatio,
+      descLyapunov: t.descLyapunov,
+      rowIndexHeader: 'Row_index',
+      peakHeaders: (xLabel: string, yDisplay: string) => [
+        'Peak_no',
+        'Row_index',
+        `Time (${xLabel})`,
+        `Peak value (${yDisplay})`,
+        'Direction',
+        'Prominence',
+        'Interval_prev_peak',
+      ],
+      posWord: 'Positive',
+      negWord: 'Negative',
+      cycleHeaders: [
+        'Cycle (%)',
+        'Mean',
+        'SD',
+        'Mean + SD',
+        'Mean - SD',
+      ],
+      outlierTag: 'outlier',
+      stabGroupIntervals: (unit: string) => `Poincaré Intervals (${unit})`,
+      stabGroupAmps: (yDisplay: string) => `Poincaré Peak Amplitudes (${yDisplay})`,
+      stabHeaders: (unit: string, yDisplay: string) => [
+        'Point_no',
+        `I_n (${unit})`,
+        `I_n+1 (${unit})`,
+        'Identity_line_Y',
+        '',
+        'Point_no_amp',
+        `A_n (${yDisplay})`,
+        `A_n+1 (${yDisplay})`,
+        'Identity_line_Y_amp',
+      ],
+      filePrefix: 'data_analysis',
+      defaultSignal: 'signal',
+    };
+  }
+
+  return {
+    locale: 'nl-NL',
+    appName: 'Data-analyse',
+    wbComments: 'Multi-tab analyserapport geëxporteerd vanuit Data-analyse',
+    defaultSheet: 'Blad',
+    defaultCol: (letter: string) => `Kolom ${letter}`,
+    dupColSuffix: (letter: string) => `kolom ${letter}`,
+    sheets: {
+      summary: 'Samenvatting',
+      numeric: 'Numerieke_Data',
+      peaks: 'Pieken',
+      cycles: 'Cycli_0_100',
+      stability: 'Stabiliteit',
+    },
+    directionLabel: {
+      positive: 'Positief',
+      negative: 'Negatief',
+      both: 'Beide (positief en negatief)',
+    } as Record<PeakSettings['direction'], string>,
+    summaryBanner: 'DATA-ANALYSE — SAMENVATTING & INSTELLINGEN',
+    summarySubtitle: (f: string, dt: string) => `Bronbestand: ${f}  |  Exportdatum: ${dt}`,
+    exportDate: 'Exportdatum',
+    sourceFile: 'Bronbestand',
+    intervalStart: 'Tijdsinterval start',
+    intervalEnd: 'Tijdsinterval eind',
+    intervalDuration: (unit: string) => `Intervalduur (${unit})`,
+    timelineAxis: 'Tijdlijn (X-as)',
+    origPrefix: (s: string) => `oorspronkelijk: ${s}`,
+    yes: 'Ja',
+    yesInv: 'Ja (× −1)',
+    no: 'Nee',
+    none: 'Geen',
+    na: 'n.v.t.',
+    enabled: 'Ingeschakeld',
+    disabled: 'Uitgeschakeld',
+    secPlots: 'ACTIEVE GRAFIEKEN & SIGNAALINVERSIES',
+    plotCols: ['Grafiek nr.', 'Weergavenaam', 'Oorspronkelijke naam', 'Signaalinversie', 'Offset', 'Actief voor analyse'],
+    secResultants: 'RESULTANTE-DEFINITIES',
+    resultantCols: ['Naam', 'Formule', 'Bronkolommen'],
+    status: 'Status',
+    noResultant: 'Geen resultante aangemaakt',
+    secPeakSettings: 'PIEKDETECTIE-INSTELLINGEN',
+    peakDirection: 'Piekrichting',
+    minPeakHeight: 'Minimale piekhoogte',
+    minDistance: 'Minimale afstand',
+    minProminence: 'Minimale prominentie',
+    secSignalStats: 'SIGNAALSTATISTIEKEN (ACTIEF INTERVAL)',
+    activeSignal: 'Actief signaal',
+    pointCount: 'Aantal meetpunten',
+    mean: 'Gemiddelde',
+    median: 'Mediaan',
+    sd: 'Standaarddeviatie (SD)',
+    min: 'Minimum',
+    max: 'Maximum',
+    secPeakStats: 'PIEKSTATISTIEKEN',
+    peakCount: 'Aantal pieken',
+    globalFreq: 'Globale frequentie (Hz)',
+    meanPeak: 'Gemiddelde piekwaarde',
+    medianPeak: 'Mediaan piekwaarde',
+    sdPeak: 'SD piekwaarde',
+    minPeak: 'Minimum piekwaarde',
+    maxPeak: 'Maximum piekwaarde',
+    secIntervalStats: 'PIEK-TOT-PIEK INTERVALLEN',
+    intervalCount: 'Aantal intervallen',
+    meanInterval: 'Gemiddeld interval',
+    medianInterval: 'Mediaan interval',
+    sdInterval: 'SD interval',
+    minInterval: 'Minimum interval',
+    maxInterval: 'Maximum interval',
+    secCycles: 'CYCLUSANALYSE (0–100%)',
+    keptCycles: 'Behouden cycli',
+    excludedOutliers: 'Uitgesloten outliers',
+    medianCycleDur: 'Mediane cyclusduur',
+    excludedCycleList: 'Uitgesloten outlier-cycli',
+    cycleLabel: (idx: number) => `Cyclus ${idx}`,
+    cycleDurNote: (idx: number, dur: number) => `Cyclus ${idx} (duur ${dur})`,
+    secStability: 'STABILITEIT (POINCARÉ-INTERVALLEN & LYAPUNOV)',
+    stabilityCols: ['Uitkomstmaat', 'Waarde', 'Eenheid / Notatie', 'Toelichting'],
+    unitRatio: 'verhouding',
+    descSd1: t.descSd1,
+    descSd2: t.descSd2,
+    descRatio: t.descRatio,
+    descLyapunov: t.descLyapunov,
+    rowIndexHeader: 'Rij_index',
+    peakHeaders: (xLabel: string, yDisplay: string) => [
+      'Piek_nr',
+      'Rij_index',
+      `Tijdstip (${xLabel})`,
+      `Piekwaarde (${yDisplay})`,
+      'Richting',
+      'Prominentie',
+      'Interval_vorige_piek',
+    ],
+    posWord: 'Positief',
+    negWord: 'Negatief',
+    cycleHeaders: [
+      'Cyclus (%)',
+      'Gemiddelde',
+      'SD',
+      'Gemiddelde + SD',
+      'Gemiddelde - SD',
+    ],
+    outlierTag: 'outlier',
+    stabGroupIntervals: (unit: string) => `Poincaré-intervallen (${unit})`,
+    stabGroupAmps: (yDisplay: string) => `Poincaré-piekamplitudes (${yDisplay})`,
+    stabHeaders: (unit: string, yDisplay: string) => [
+      'Punt_nr',
+      `I_n (${unit})`,
+      `I_n+1 (${unit})`,
+      'Identiteitslijn_Y',
+      '',
+      'Punt_nr_amp',
+      `A_n (${yDisplay})`,
+      `A_n+1 (${yDisplay})`,
+      'Identiteitslijn_Y_amp',
+    ],
+    filePrefix: 'data_analyse',
+    defaultSignal: 'signaal',
+  };
+}
 
 /**
  * Ensures an Excel worksheet name is valid: max 31 chars and no \ / ? * [ ] :
  */
-function safeSheetName(raw: string): string {
+function safeSheetName(raw: string, fallback = 'Sheet'): string {
   const cleaned = raw.replace(/[\\/?*[\]:]/g, '_').trim();
-  return (cleaned || 'Blad').slice(0, 31);
+  return (cleaned || fallback).slice(0, 31);
 }
 
 /**
@@ -79,14 +361,16 @@ function safeSheetName(raw: string): string {
 function makeUniqueHeader(
   baseHeader: string,
   letter: string,
-  used: Set<string>
+  used: Set<string>,
+  defaultCol: (l: string) => string,
+  dupColSuffix: (l: string) => string
 ): string {
-  const trimmed = baseHeader.trim() || `Kolom ${letter}`;
+  const trimmed = baseHeader.trim() || defaultCol(letter);
   if (!used.has(trimmed)) {
     used.add(trimmed);
     return trimmed;
   }
-  const withLetter = letter ? `${trimmed} (kolom ${letter})` : `${trimmed} (2)`;
+  const withLetter = letter ? `${trimmed} (${dupColSuffix(letter)})` : `${trimmed} (2)`;
   if (!used.has(withLetter)) {
     used.add(withLetter);
     return withLetter;
@@ -100,25 +384,82 @@ function makeUniqueHeader(
   return numbered;
 }
 
-function roundNum(val: number | null | undefined, digits = 6): number | '' {
-  if (val === null || val === undefined || !Number.isFinite(val)) return '';
+function roundNum(val: number | null | undefined, digits = 6): number | null {
+  if (val === null || val === undefined || !Number.isFinite(val)) return null;
   const factor = 10 ** digits;
   const rounded = Math.round(val * factor) / factor;
   return rounded === 0 ? 0 : rounded;
 }
 
-function invertVal(val: number | null): number | '' {
-  if (val === null || !Number.isFinite(val)) return '';
+function invertVal(val: number | null): number | null {
+  if (val === null || !Number.isFinite(val)) return null;
   return val === 0 ? 0 : -val;
 }
 
+/** Estimates wrapped line count for clean Excel row heights */
+function estimateWrappedHeight(text: string, colWidthChars: number, lineHeight = 14.5): number {
+  if (!text) return 20;
+  const usableChars = Math.max(12, Math.floor(colWidthChars * 1.05));
+  const paragraphs = text.split('\n');
+  let lines = 0;
+  for (const p of paragraphs) {
+    lines += Math.max(1, Math.ceil(p.length / usableChars));
+  }
+  return Math.max(20, lines * lineHeight + 8);
+}
+
+/** Applies solid fill color to an Excel cell */
+function setFill(cell: ExcelJS.Cell, argb: string): void {
+  cell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb },
+  };
+}
+
 /**
- * Exports the complete active analysis as a 5-tab client-side .xlsx workbook via SheetJS:
- * 1. Samenvatting
- * 2. Numerieke_Data
- * 3. Pieken
- * 4. Cycli_0_100
- * 5. Stabiliteit
+ * Computes generous column widths from header + sampled data values with min/max clamps.
+ */
+function autoFitColumns(
+  ws: ExcelJS.Worksheet,
+  colCount: number,
+  options?: {
+    startRow?: number;
+    minWidth?: number;
+    maxWidth?: number;
+    padding?: number;
+    skipCols?: Set<number>;
+  }
+): void {
+  const startRow = options?.startRow ?? 1;
+  const minWidth = options?.minWidth ?? 12;
+  const maxWidth = options?.maxWidth ?? 38;
+  const padding = options?.padding ?? 4;
+  const skipCols = options?.skipCols;
+  const sampleLimit = Math.min(ws.rowCount, startRow + 250);
+
+  for (let c = 1; c <= colCount; c++) {
+    if (skipCols?.has(c)) continue;
+    let longest = 0;
+    for (let r = startRow; r <= sampleLimit; r++) {
+      const val = ws.getRow(r).getCell(c).value;
+      if (val === null || val === undefined) continue;
+      let text = '';
+      if (typeof val === 'number') {
+        text = Number.isInteger(val) ? String(val) : val.toFixed(4);
+      } else {
+        text = String(val);
+      }
+      if (text.length > longest) longest = text.length;
+    }
+    const width = Math.max(minWidth, Math.min(maxWidth, longest + padding));
+    ws.getColumn(c).width = width;
+  }
+}
+
+/**
+ * Exports the complete active analysis as a styled, 5-tab client-side .xlsx workbook via ExcelJS.
+ * All visual styling follows the app palette (#663366, #E5007D, #0076E0, #008387, #339933).
  */
 export async function exportAnalysisToExcel(options: ExportExcelOptions): Promise<void> {
   // Yield briefly so the UI loading indicator paints cleanly before workbook serialization
@@ -128,8 +469,6 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
 
   const {
     fileName,
-    sheetName,
-    hasMultipleSheets,
     xColId,
     xLabel,
     xOriginalLabel,
@@ -148,11 +487,13 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
     poincareIntervals,
     poincareAmplitudes,
     lyapunovResult,
+    lang = 'nl',
   } = options;
 
+  const copy = getExcelCopy(lang);
   const yDisplayLabel = inverted ? `${yLabel} (× −1)` : yLabel;
   const intervalUnit = isIndexMode ? 'samples' : 's';
-  const exportDate = new Date().toLocaleString('nl-NL', {
+  const exportDate = new Date().toLocaleString(copy.locale, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -160,172 +501,466 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
     minute: '2-digit',
   });
 
-  const wb = XLSX.utils.book_new();
-  wb.Props = {
-    Title: `Data-analyse — ${yDisplayLabel}`,
-    Author: 'Data-analyse',
-    Comments: 'Multi-tab analyserapport geëxporteerd vanuit Data-analyse',
-  };
+  const wb = new ExcelJS.Workbook();
+  wb.creator = copy.appName;
+  wb.title = `${copy.appName} — ${yDisplayLabel}`;
+  wb.description = copy.wbComments;
+  wb.created = new Date();
 
   // ===========================================================================
-  // TAB 1: Samenvatting
+  // TAB 1: Samenvatting / Summary
   // ===========================================================================
+  const wsSummary = wb.addWorksheet(safeSheetName(copy.sheets.summary, copy.defaultSheet), {
+    properties: { tabColor: { argb: C_PRIMARY } },
+    views: [{ showGridLines: false }],
+  });
+
+  // Explicit column widths tailored for Summary layout (A..F)
+  const SUMMARY_COL_WIDTHS = [32, 24, 24, 20, 16, 22];
+  // Column D is wide enough when holding stability description? Even better: merge D:F for description!
+  // Total D+E+F width = 20 + 16 + 22 = 58 chars — crisp and balanced with zero overflow!
+  SUMMARY_COL_WIDTHS.forEach((w, idx) => {
+    wsSummary.getColumn(idx + 1).width = w;
+  });
+
+  const SUMMARY_TOTAL_COLS = 6;
+  let curRow = 1;
+
+  // Title banner
+  wsSummary.mergeCells(curRow, 1, curRow, SUMMARY_TOTAL_COLS);
+  const bannerCell = wsSummary.getCell(curRow, 1);
+  bannerCell.value = copy.summaryBanner;
+  bannerCell.font = { name: FONT_NAME, size: 15, bold: true, color: { argb: C_WHITE } };
+  bannerCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+    setFill(wsSummary.getCell(curRow, c), C_PRIMARY);
+  }
+  wsSummary.getRow(curRow).height = 32;
+  curRow++;
+
+  // Subtitle row under banner
+  wsSummary.mergeCells(curRow, 1, curRow, SUMMARY_TOTAL_COLS);
+  const subCell = wsSummary.getCell(curRow, 1);
+  subCell.value = copy.summarySubtitle(fileName, exportDate);
+  subCell.font = { name: FONT_NAME, size: 9.5, italic: false, color: { argb: 'FFF0E8F0' } };
+  subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+    setFill(wsSummary.getCell(curRow, c), C_PRIMARY);
+  }
+  wsSummary.getRow(curRow).height = 19;
+  curRow++;
+
+  // Brand accent stripe (magenta | blue | teal)
+  const stripeColors = [C_MAGENTA, C_MAGENTA, C_MAGENTA, C_BLUE, C_BLUE, C_TEAL];
+  for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+    setFill(wsSummary.getCell(curRow, c), stripeColors[c - 1]);
+  }
+  wsSummary.getRow(curRow).height = 4.5;
+  curRow++;
+
+  // Blank spacer
+  wsSummary.getRow(curRow).height = 10;
+  curRow++;
+
+  const addSectionHeader = (title: string) => {
+    wsSummary.mergeCells(curRow, 1, curRow, SUMMARY_TOTAL_COLS);
+    const cell = wsSummary.getCell(curRow, 1);
+    cell.value = title;
+    cell.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: C_PRIMARY } };
+    cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+      const cc = wsSummary.getCell(curRow, c);
+      setFill(cc, C_TINT);
+      cc.border = {
+        top: SECTION_BORDER.top,
+        bottom: SECTION_BORDER.bottom,
+        left: c === 1 ? SECTION_BORDER.left : undefined,
+        right: c === SUMMARY_TOTAL_COLS ? SECTION_BORDER.right : undefined,
+      };
+    }
+    wsSummary.getRow(curRow).height = 23;
+    curRow++;
+  };
+
+  let kvStripe = 0;
+  const addKeyValueRow = (label: string, value: string | number | null, numFmt?: string) => {
+    const row = wsSummary.getRow(curRow);
+    const bg = kvStripe % 2 === 1 ? C_ZEBRA : C_WHITE;
+    kvStripe++;
+
+    const labelCell = row.getCell(1);
+    labelCell.value = label;
+    labelCell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: C_PRIMARY } };
+    labelCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
+    setFill(labelCell, C_ZEBRA);
+    labelCell.border = ALL_THIN_BORDERS;
+
+    wsSummary.mergeCells(curRow, 2, curRow, SUMMARY_TOTAL_COLS);
+    const valCell = row.getCell(2);
+    valCell.value = value ?? '';
+    const isNum = typeof value === 'number';
+    valCell.font = { name: FONT_NAME, size: 10, color: { argb: C_TEXT } };
+    valCell.alignment = {
+      vertical: 'middle',
+      horizontal: isNum ? 'left' : 'left',
+      indent: 1,
+      wrapText: true,
+    };
+    if (isNum && numFmt) {
+      valCell.numFmt = numFmt;
+    }
+    for (let c = 2; c <= SUMMARY_TOTAL_COLS; c++) {
+      const cc = row.getCell(c);
+      setFill(cc, bg);
+      cc.border = ALL_THIN_BORDERS;
+    }
+    const textForHeight = typeof value === 'string' ? value : '';
+    row.height = Math.max(20, estimateWrappedHeight(textForHeight, 95, 14));
+    curRow++;
+  };
+
+  const addSpacer = () => {
+    wsSummary.getRow(curRow).height = 10;
+    curRow++;
+    kvStripe = 0;
+  };
+
+  const addSubTableHeader = (headers: string[], fillArgb = C_PRIMARY, borderStyle = HEADER_BORDER) => {
+    const row = wsSummary.getRow(curRow);
+    headers.forEach((h, i) => {
+      const cell = row.getCell(i + 1);
+      cell.value = h;
+      cell.font = { name: FONT_NAME, size: 9.5, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      setFill(cell, fillArgb);
+      cell.border = borderStyle;
+    });
+    row.height = 24;
+    curRow++;
+  };
+
+  // Overview KV block (Note: 'Actief tabblad' / 'Active sheet' intentionally omitted)
+  addKeyValueRow(copy.exportDate, exportDate);
+  addKeyValueRow(copy.sourceFile, fileName);
+  addKeyValueRow(copy.intervalStart, roundNum(interval.min), '0.######');
+  addKeyValueRow(copy.intervalEnd, roundNum(interval.max), '0.######');
+  addKeyValueRow(copy.intervalDuration(intervalUnit), roundNum(analysis.intervalDuration), '0.######');
+  addKeyValueRow(
+    copy.timelineAxis,
+    xOriginalLabel && xOriginalLabel !== xLabel
+      ? `${xLabel} (${copy.origPrefix(xOriginalLabel)})`
+      : xLabel
+  );
+  addSpacer();
+
+  // Active Charts & Signal Inversions
+  addSectionHeader(copy.secPlots);
+  addSubTableHeader(copy.plotCols);
+  plotSummaries.forEach((p, idx) => {
+    const row = wsSummary.getRow(curRow);
+    const bg = idx % 2 === 1 ? C_ZEBRA : C_WHITE;
+    const vals: (string | number)[] = [
+      idx + 1,
+      p.inverted ? `${p.label} (× −1)` : p.label,
+      p.originalLabel ?? p.label,
+      p.inverted ? copy.yesInv : copy.no,
+      p.offset ?? 0,
+      p.isActive ? copy.yes : copy.no,
+    ];
+    vals.forEach((v, cIdx) => {
+      const cell = row.getCell(cIdx + 1);
+      cell.value = v;
+      cell.font = {
+        name: FONT_NAME,
+        size: 10,
+        bold: cIdx === 1 && p.isActive,
+        color: { argb: cIdx === 5 && p.isActive ? C_GREEN : C_TEXT },
+      };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: cIdx === 0 || cIdx === 4 ? 'right' : cIdx === 3 || cIdx === 5 ? 'center' : 'left',
+        wrapText: true,
+      };
+      if (cIdx === 0) cell.numFmt = '0';
+      if (cIdx === 4) cell.numFmt = '0.######';
+      setFill(cell, p.isActive && cIdx === 5 ? 'FFECF8EE' : bg);
+      cell.border = ALL_THIN_BORDERS;
+    });
+    row.height = 20;
+    curRow++;
+  });
+  addSpacer();
+
+  // Resultant definitions
+  addSectionHeader(copy.secResultants);
+  if (vectorDefs.length > 0) {
+    // Merge cols 3..6 for Source columns
+    const hRow = wsSummary.getRow(curRow);
+    [copy.resultantCols[0], copy.resultantCols[1], copy.resultantCols[2]].forEach((h, i) => {
+      const colStart = i === 2 ? 3 : i + 1;
+      if (i === 2) wsSummary.mergeCells(curRow, 3, curRow, SUMMARY_TOTAL_COLS);
+      const cell = hRow.getCell(colStart);
+      cell.value = h;
+      cell.font = { name: FONT_NAME, size: 9.5, bold: true, color: { argb: C_WHITE } };
+      cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    });
+    for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+      setFill(hRow.getCell(c), C_PRIMARY);
+      hRow.getCell(c).border = HEADER_BORDER;
+    }
+    hRow.height = 22;
+    curRow++;
+
+    vectorDefs.forEach((vec, idx) => {
+      const row = wsSummary.getRow(curRow);
+      const bg = idx % 2 === 1 ? C_ZEBRA : C_WHITE;
+      row.getCell(1).value = vec.name;
+      row.getCell(2).value = vec.formulaLabel;
+      wsSummary.mergeCells(curRow, 3, curRow, SUMMARY_TOTAL_COLS);
+      row.getCell(3).value = vec.sources.join(', ');
+      for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+        const cc = row.getCell(c);
+        cc.font = { name: FONT_NAME, size: 10, bold: c === 1, color: { argb: C_TEXT } };
+        cc.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
+        setFill(cc, bg);
+        cc.border = ALL_THIN_BORDERS;
+      }
+      row.height = 20;
+      curRow++;
+    });
+  } else {
+    addKeyValueRow(copy.status, copy.noResultant);
+  }
+  addSpacer();
+
+  // Peak detection settings
+  addSectionHeader(copy.secPeakSettings);
+  addKeyValueRow(copy.status, peakSettings.enabled ? copy.enabled : copy.disabled);
+  addKeyValueRow(copy.peakDirection, copy.directionLabel[peakSettings.direction]);
+  addKeyValueRow(
+    copy.minPeakHeight,
+    peakSettings.minHeight !== null ? peakSettings.minHeight : copy.none,
+    peakSettings.minHeight !== null ? '0.######' : undefined
+  );
+  addKeyValueRow(
+    copy.minDistance,
+    `${peakSettings.minDistance} ${peakSettings.minDistanceUnit === 'seconds' ? 's' : 'samples'}`
+  );
+  addKeyValueRow(
+    copy.minProminence,
+    peakSettings.minProminence !== null ? peakSettings.minProminence : copy.none,
+    peakSettings.minProminence !== null ? '0.######' : undefined
+  );
+  addSpacer();
+
+  // Signal statistics
+  addSectionHeader(copy.secSignalStats);
+  addKeyValueRow(copy.activeSignal, yDisplayLabel);
+  addKeyValueRow(copy.pointCount, analysis.signalStats.count, '#,##0');
+  addKeyValueRow(copy.mean, roundNum(analysis.signalStats.mean), '0.######');
+  addKeyValueRow(copy.median, roundNum(analysis.signalStats.median), '0.######');
+  addKeyValueRow(copy.sd, roundNum(analysis.signalStats.sd), '0.######');
+  addKeyValueRow(copy.min, roundNum(analysis.signalStats.min), '0.######');
+  addKeyValueRow(copy.max, roundNum(analysis.signalStats.max), '0.######');
+  addSpacer();
+
+  // Peak statistics
+  addSectionHeader(copy.secPeakStats);
+  addKeyValueRow(copy.peakCount, peakSettings.enabled ? analysis.peakStats.count : 0, '#,##0');
+  addKeyValueRow(
+    copy.globalFreq,
+    peakSettings.enabled && analysis.frequencyHz !== null
+      ? roundNum(analysis.frequencyHz)
+      : copy.na,
+    peakSettings.enabled && analysis.frequencyHz !== null ? '0.######' : undefined
+  );
+  addKeyValueRow(
+    copy.meanPeak,
+    peakSettings.enabled ? roundNum(analysis.peakStats.mean) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.medianPeak,
+    peakSettings.enabled ? roundNum(analysis.peakStats.median) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.sdPeak,
+    peakSettings.enabled ? roundNum(analysis.peakStats.sd) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.minPeak,
+    peakSettings.enabled ? roundNum(analysis.peakStats.min) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.maxPeak,
+    peakSettings.enabled ? roundNum(analysis.peakStats.max) : '',
+    '0.######'
+  );
+  addSpacer();
+
+  // Peak-to-peak intervals
+  addSectionHeader(copy.secIntervalStats);
+  addKeyValueRow(copy.intervalCount, peakSettings.enabled ? analysis.intervalStats.count : 0, '#,##0');
+  addKeyValueRow(
+    copy.meanInterval,
+    peakSettings.enabled ? roundNum(analysis.intervalStats.mean) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.medianInterval,
+    peakSettings.enabled ? roundNum(analysis.intervalStats.median) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.sdInterval,
+    peakSettings.enabled ? roundNum(analysis.intervalStats.sd) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.minInterval,
+    peakSettings.enabled ? roundNum(analysis.intervalStats.min) : '',
+    '0.######'
+  );
+  addKeyValueRow(
+    copy.maxInterval,
+    peakSettings.enabled ? roundNum(analysis.intervalStats.max) : '',
+    '0.######'
+  );
+  addSpacer();
+
+  // Cycle analysis
   const excludedCycles = cycleAnalysis.cycles.filter((c) => c.isOutlier);
   const excludedCyclesNote =
     excludedCycles.length > 0
       ? excludedCycles
-          .map((c) => `Cyclus ${c.cycleIndex} (duur ${Number(c.duration.toFixed(4))})`)
+          .map((c) => copy.cycleDurNote(c.cycleIndex, Number(c.duration.toFixed(4))))
           .join(', ')
-      : 'Geen';
+      : copy.none;
 
-  const summaryRows: (string | number)[][] = [
-    ['DATA-ANALYSE — SAMENVATTING & INSTELLINGEN'],
-    ['Exportdatum', exportDate],
-    ['Bronbestand', fileName],
-    ['Actief tabblad', hasMultipleSheets ? sheetName : `${sheetName} (enige tabblad)`],
-    ['Tijdsinterval start', roundNum(interval.min)],
-    ['Tijdsinterval eind', roundNum(interval.max)],
-    [`Intervalduur (${intervalUnit})`, roundNum(analysis.intervalDuration)],
-    [
-      'Tijdlijn (X-as)',
-      xOriginalLabel && xOriginalLabel !== xLabel
-        ? `${xLabel} (oorspronkelijk: ${xOriginalLabel})`
-        : xLabel,
-    ],
-    [],
-    ['ACTIEVE GRAFIEKEN & SIGNAALINVERSIES'],
-    ['Grafiek nr.', 'Weergavenaam', 'Oorspronkelijke naam', 'Signaalinversie', 'Offset', 'Actief voor analyse'],
-    ...plotSummaries.map((p, idx) => [
-      idx + 1,
-      p.inverted ? `${p.label} (× −1)` : p.label,
-      p.originalLabel ?? p.label,
-      p.inverted ? 'Ja (× −1)' : 'Nee',
-      p.offset ?? 0,
-      p.isActive ? 'Ja' : 'Nee',
-    ]),
-    [],
-    ['RESULTANTE-DEFINITIES'],
-  ];
+  addSectionHeader(copy.secCycles);
+  addKeyValueRow(copy.keptCycles, cycleAnalysis.keptCount, '#,##0');
+  addKeyValueRow(copy.excludedOutliers, cycleAnalysis.outlierCount, '#,##0');
+  addKeyValueRow(
+    copy.medianCycleDur,
+    cycleAnalysis.medianDuration !== null ? roundNum(cycleAnalysis.medianDuration) : copy.na,
+    cycleAnalysis.medianDuration !== null ? '0.######' : undefined
+  );
+  addKeyValueRow(copy.excludedCycleList, excludedCyclesNote);
+  addSpacer();
 
-  if (vectorDefs.length > 0) {
-    summaryRows.push(['Naam', 'Formule', 'Bronkolommen']);
-    for (const vec of vectorDefs) {
-      summaryRows.push([vec.name, vec.formulaLabel, vec.sources.join(', ')]);
-    }
-  } else {
-    summaryRows.push(['Status', 'Geen resultante aangemaakt']);
+  // Stability section (Metric | Value | Unit | Description merged across D:F)
+  addSectionHeader(copy.secStability);
+  const stHead = wsSummary.getRow(curRow);
+  stHead.getCell(1).value = copy.stabilityCols[0];
+  stHead.getCell(2).value = copy.stabilityCols[1];
+  stHead.getCell(3).value = copy.stabilityCols[2];
+  wsSummary.mergeCells(curRow, 4, curRow, SUMMARY_TOTAL_COLS);
+  stHead.getCell(4).value = copy.stabilityCols[3];
+  for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+    const cc = stHead.getCell(c);
+    cc.font = { name: FONT_NAME, size: 9.5, bold: true, color: { argb: C_WHITE } };
+    cc.alignment = {
+      vertical: 'middle',
+      horizontal: c === 2 ? 'right' : c === 3 ? 'center' : 'left',
+      indent: c === 2 || c === 3 ? 0 : 1,
+    };
+    setFill(cc, C_PRIMARY);
+    cc.border = HEADER_BORDER;
   }
+  stHead.height = 24;
+  curRow++;
 
-  summaryRows.push(
-    [],
-    ['PIEKDETECTIE-INSTELLINGEN'],
-    ['Status', peakSettings.enabled ? 'Ingeschakeld' : 'Uitgeschakeld'],
-    ['Piekrichting', DIRECTION_LABEL[peakSettings.direction]],
-    [
-      'Minimale piekhoogte',
-      peakSettings.minHeight !== null ? peakSettings.minHeight : 'Geen',
-    ],
-    [
-      'Minimale afstand',
-      `${peakSettings.minDistance} ${peakSettings.minDistanceUnit === 'seconds' ? 's' : 'samples'}`,
-    ],
-    [
-      'Minimale prominentie',
-      peakSettings.minProminence !== null ? peakSettings.minProminence : 'Geen',
-    ],
-    [],
-    ['SIGNAALSTATISTIEKEN (ACTIEF INTERVAL)'],
-    ['Actief signaal', yDisplayLabel],
-    ['Aantal meetpunten', analysis.signalStats.count],
-    ['Gemiddelde', roundNum(analysis.signalStats.mean)],
-    ['Mediaan', roundNum(analysis.signalStats.median)],
-    ['Standaarddeviatie (SD)', roundNum(analysis.signalStats.sd)],
-    ['Minimum', roundNum(analysis.signalStats.min)],
-    ['Maximum', roundNum(analysis.signalStats.max)],
-    [],
-    ['PIEKSTATISTIEKEN'],
-    ['Aantal pieken', peakSettings.enabled ? analysis.peakStats.count : 0],
-    [
-      'Globale frequentie (Hz)',
-      peakSettings.enabled && analysis.frequencyHz !== null
-        ? roundNum(analysis.frequencyHz)
-        : 'n.v.t.',
-    ],
-    ['Gemiddelde piekwaarde', peakSettings.enabled ? roundNum(analysis.peakStats.mean) : ''],
-    ['Mediaan piekwaarde', peakSettings.enabled ? roundNum(analysis.peakStats.median) : ''],
-    ['SD piekwaarde', peakSettings.enabled ? roundNum(analysis.peakStats.sd) : ''],
-    ['Minimum piekwaarde', peakSettings.enabled ? roundNum(analysis.peakStats.min) : ''],
-    ['Maximum piekwaarde', peakSettings.enabled ? roundNum(analysis.peakStats.max) : ''],
-    [],
-    ['PIEK-TOT-PIEK INTERVALLEN'],
-    ['Aantal intervallen', peakSettings.enabled ? analysis.intervalStats.count : 0],
-    ['Gemiddeld interval', peakSettings.enabled ? roundNum(analysis.intervalStats.mean) : ''],
-    ['Mediaan interval', peakSettings.enabled ? roundNum(analysis.intervalStats.median) : ''],
-    ['SD interval', peakSettings.enabled ? roundNum(analysis.intervalStats.sd) : ''],
-    ['Minimum interval', peakSettings.enabled ? roundNum(analysis.intervalStats.min) : ''],
-    ['Maximum interval', peakSettings.enabled ? roundNum(analysis.intervalStats.max) : ''],
-    [],
-    ['CYCLUSANALYSE (0–100%)'],
-    ['Aantal behouden cycli', cycleAnalysis.keptCount],
-    ['Aantal uitgesloten outliers', cycleAnalysis.outlierCount],
-    ['Mediane cyclusduur', cycleAnalysis.medianDuration !== null ? roundNum(cycleAnalysis.medianDuration) : 'n.v.t.'],
-    ['Uitgesloten outlier-cycli', excludedCyclesNote],
-    [],
-    ['STABILITEIT (POINCARÉ-INTERVALLEN & LYAPUNOV)'],
-    ['Uitkomstmaat', 'Waarde', 'Eenheid / Notatie', 'Toelichting'],
+  const stabilityData: Array<[string, number | string, string, string]> = [
     [
       'SD1',
-      poincareIntervals.sd1 !== null ? roundNum(poincareIntervals.sd1) : 'n.v.t.',
+      poincareIntervals.sd1 !== null ? (roundNum(poincareIntervals.sd1) ?? copy.na) : copy.na,
       intervalUnit,
-      STABILITY_DESCRIPTIONS.sd1,
+      copy.descSd1,
     ],
     [
       'SD2',
-      poincareIntervals.sd2 !== null ? roundNum(poincareIntervals.sd2) : 'n.v.t.',
+      poincareIntervals.sd2 !== null ? (roundNum(poincareIntervals.sd2) ?? copy.na) : copy.na,
       intervalUnit,
-      STABILITY_DESCRIPTIONS.sd2,
+      copy.descSd2,
     ],
     [
       'SD1/SD2',
-      poincareIntervals.ratio !== null ? roundNum(poincareIntervals.ratio) : 'n.v.t.',
-      'verhouding',
-      STABILITY_DESCRIPTIONS.ratio,
+      poincareIntervals.ratio !== null ? (roundNum(poincareIntervals.ratio) ?? copy.na) : copy.na,
+      copy.unitRatio,
+      copy.descRatio,
     ],
     [
       'Short-term Largest Lyapunov Exponent',
-      lyapunovResult.value !== null ? roundNum(lyapunovResult.value) : 'n.v.t.',
+      lyapunovResult.value !== null ? (roundNum(lyapunovResult.value) ?? copy.na) : copy.na,
       `λₛ (${lyapunovResult.unit})`,
-      STABILITY_DESCRIPTIONS.lyapunov,
-    ]
-  );
-
-  const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
-  summarySheet['!cols'] = [
-    { wch: 36 },
-    { wch: 28 },
-    { wch: 22 },
-    { wch: 52 },
-    { wch: 18 },
+      copy.descLyapunov,
+    ],
   ];
-  XLSX.utils.book_append_sheet(wb, summarySheet, safeSheetName('Samenvatting'));
+
+  stabilityData.forEach(([metric, val, unit, desc], idx) => {
+    const row = wsSummary.getRow(curRow);
+    const bg = idx % 2 === 1 ? C_ZEBRA : C_WHITE;
+    const isNum = typeof val === 'number';
+
+    const cMetric = row.getCell(1);
+    cMetric.value = metric;
+    cMetric.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: C_TEXT } };
+    cMetric.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
+
+    const cVal = row.getCell(2);
+    cVal.value = val;
+    cVal.font = {
+      name: FONT_NAME,
+      size: 10,
+      bold: true,
+      color: { argb: isNum ? C_PRIMARY : C_MUTED },
+    };
+    cVal.alignment = { vertical: 'middle', horizontal: isNum ? 'right' : 'center' };
+    if (isNum) cVal.numFmt = '0.######';
+
+    const cUnit = row.getCell(3);
+    cUnit.value = unit;
+    cUnit.font = { name: FONT_NAME, size: 9.5, color: { argb: C_MUTED } };
+    cUnit.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+
+    wsSummary.mergeCells(curRow, 4, curRow, SUMMARY_TOTAL_COLS);
+    const cDesc = row.getCell(4);
+    cDesc.value = desc;
+    cDesc.font = { name: FONT_NAME, size: 9.5, color: { argb: C_TEXT } };
+    cDesc.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 };
+
+    for (let c = 1; c <= SUMMARY_TOTAL_COLS; c++) {
+      const cc = row.getCell(c);
+      setFill(cc, bg);
+      cc.border = ALL_THIN_BORDERS;
+    }
+
+    // D+E+F merged width is 58 chars — ensure zero clipping
+    row.height = Math.max(30, estimateWrappedHeight(desc, 56, 14.5));
+    curRow++;
+  });
 
   // ===========================================================================
-  // TAB 2: Numerieke_Data (active interval, duplicate-safe headers, inversions & resultants)
+  // TAB 2: Numerieke_Data / Numeric_Data
   // ===========================================================================
   const usedHeaders = new Set<string>();
   const numHeaders: string[] = [];
 
-  // Always include row index column first
-  numHeaders.push(makeUniqueHeader('Rij_index', '', usedHeaders));
+  numHeaders.push(
+    makeUniqueHeader(copy.rowIndexHeader, '', usedHeaders, copy.defaultCol, copy.dupColSuffix)
+  );
 
-  // Include active X-axis column if it's not row index itself
   const hasExplicitXCol = xColId !== ROW_INDEX_ID && xValues !== null;
   if (hasExplicitXCol) {
     const xMeta = allColumns.find((c) => c.id === xColId);
-    numHeaders.push(makeUniqueHeader(xLabel, xMeta?.letter ?? 'X', usedHeaders));
+    numHeaders.push(
+      makeUniqueHeader(xLabel, xMeta?.letter ?? 'X', usedHeaders, copy.defaultCol, copy.dupColSuffix)
+    );
   }
 
-  // Track which column IDs are plotted normal vs inverted so inversions match the UI faithfully
   interface ExportNumericColSpec {
     col: ColumnMeta;
     invert: boolean;
@@ -334,7 +969,10 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
   }
 
   const colSpecs: ExportNumericColSpec[] = [];
-  const plotTransformsMap = new Map<string, { invert: boolean; offset: number; headerSuffix: string }[]>();
+  const plotTransformsMap = new Map<
+    string,
+    { invert: boolean; offset: number; headerSuffix: string }[]
+  >();
   for (const p of plotSummaries) {
     const offset = p.offset ?? 0;
     const key = `${p.inverted ? 'inv' : 'norm'}_${offset}`;
@@ -354,104 +992,183 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
 
   for (const col of allColumns) {
     if (!col.isNumeric) continue;
-    // Skip duplicating the exact X column ID (other duplicate-named X[s] columns ARE kept!)
     if (hasExplicitXCol && col.id === xColId) continue;
 
     const transforms = plotTransformsMap.get(col.id);
     if (transforms && transforms.length > 0) {
       for (const tr of transforms) {
-        const header = makeUniqueHeader(`${col.header}${tr.headerSuffix}`, col.letter, usedHeaders);
+        const header = makeUniqueHeader(
+          `${col.header}${tr.headerSuffix}`,
+          col.letter,
+          usedHeaders,
+          copy.defaultCol,
+          copy.dupColSuffix
+        );
         colSpecs.push({ col, invert: tr.invert, offset: tr.offset, header });
         numHeaders.push(header);
       }
     } else {
-      const header = makeUniqueHeader(col.header, col.letter, usedHeaders);
+      const header = makeUniqueHeader(
+        col.header,
+        col.letter,
+        usedHeaders,
+        copy.defaultCol,
+        copy.dupColSuffix
+      );
       colSpecs.push({ col, invert: false, offset: 0, header });
       numHeaders.push(header);
     }
   }
 
-  const numericAoa: (string | number)[][] = [numHeaders];
+  const wsNumeric = wb.addWorksheet(safeSheetName(copy.sheets.numeric, copy.defaultSheet), {
+    properties: { tabColor: { argb: C_BLUE } },
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const numHeaderRow = wsNumeric.addRow(numHeaders);
+  numHeaderRow.height = 24;
+  numHeaderRow.eachCell((cell) => {
+    cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: C_WHITE } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    setFill(cell, C_PRIMARY);
+    cell.border = HEADER_BORDER;
+  });
+
+  let numDataIdx = 0;
   for (let r = 0; r < rowCount; r++) {
     const xVal = xValues === null ? r : xValues[r];
     if (xVal === null || !Number.isFinite(xVal)) continue;
     if (xVal < interval.min || xVal > interval.max) continue;
 
-    const row: (string | number)[] = [r];
+    const rowValues: (number | null)[] = [r];
     if (hasExplicitXCol) {
-      row.push(xVal);
+      rowValues.push(xVal);
     }
     for (const spec of colSpecs) {
       const v = spec.col.numericValues[r];
       if (v === null || !Number.isFinite(v)) {
-        row.push('');
+        rowValues.push(null);
       } else {
         const base = spec.invert ? invertVal(v) : v;
         if (typeof base === 'number') {
           const shifted = base + spec.offset;
-          row.push(shifted === 0 ? 0 : shifted);
+          rowValues.push(shifted === 0 ? 0 : shifted);
         } else {
-          row.push(base);
+          rowValues.push(null);
         }
       }
     }
-    numericAoa.push(row);
+
+    const row = wsNumeric.addRow(rowValues);
+    const isEven = numDataIdx % 2 === 1;
+    // Apply lightweight zebra & borders for reasonable row counts; keep fast for huge datasets
+    const applyFullStyle = rowCount <= 25000;
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      cell.font = { name: FONT_NAME, size: 9.5, color: { argb: C_TEXT } };
+      cell.alignment = { vertical: 'middle', horizontal: 'right' };
+      cell.numFmt = colNumber === 1 ? '0' : '0.######';
+      if (applyFullStyle) {
+        if (isEven) setFill(cell, C_ZEBRA);
+        cell.border = ALL_THIN_BORDERS;
+      }
+    });
+    numDataIdx++;
   }
 
-  const numericSheet = XLSX.utils.aoa_to_sheet(numericAoa);
-  numericSheet['!cols'] = numHeaders.map((h) => ({ wch: Math.max(14, Math.min(34, h.length + 4)) }));
-  XLSX.utils.book_append_sheet(wb, numericSheet, safeSheetName('Numerieke_Data'));
+  wsNumeric.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: Math.max(1, wsNumeric.rowCount), column: numHeaders.length },
+  };
+  autoFitColumns(wsNumeric, numHeaders.length, { startRow: 1, minWidth: 13, maxWidth: 32, padding: 5 });
 
   // ===========================================================================
-  // TAB 3: Pieken (clean header + empty body when no peaks)
+  // TAB 3: Pieken / Peaks
   // ===========================================================================
-  const peakHeaders = [
-    'Piek_nr',
-    'Rij_index',
-    `Tijdstip (${xLabel})`,
-    `Piekwaarde (${yDisplayLabel})`,
-    'Richting',
-    'Prominentie',
-    'Interval_vorige_piek',
-  ];
+  const peakHeaders = copy.peakHeaders(xLabel, yDisplayLabel);
+  const wsPeaks = wb.addWorksheet(safeSheetName(copy.sheets.peaks, copy.defaultSheet), {
+    properties: { tabColor: { argb: C_MAGENTA } },
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
 
-  const peakAoa: (string | number)[][] = [peakHeaders];
+  const pHeadRow = wsPeaks.addRow(peakHeaders);
+  pHeadRow.height = 24;
+  pHeadRow.eachCell((cell) => {
+    cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: C_WHITE } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    setFill(cell, C_PRIMARY);
+    cell.border = HEADER_BORDER;
+  });
+
   if (peakSettings.enabled) {
-    for (const p of analysis.peaks) {
-      peakAoa.push([
+    analysis.peaks.forEach((p, idx) => {
+      const row = wsPeaks.addRow([
         p.peakNumber,
         p.rowIndex,
         roundNum(p.x),
         roundNum(p.y),
-        p.direction === 'positive' ? 'Positief' : 'Negatief',
+        p.direction === 'positive' ? copy.posWord : copy.negWord,
         roundNum(p.prominence),
-        p.intervalFromPrev !== null ? roundNum(p.intervalFromPrev) : '',
+        p.intervalFromPrev !== null ? roundNum(p.intervalFromPrev) : null,
       ]);
-    }
+      const bg = idx % 2 === 1 ? C_ZEBRA : C_WHITE;
+      row.height = 19;
+      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        cell.font = {
+          name: FONT_NAME,
+          size: 9.5,
+          bold: colNumber === 1,
+          color: { argb: colNumber === 4 ? C_PRIMARY : C_TEXT },
+        };
+        cell.alignment = {
+          vertical: 'middle',
+          horizontal: colNumber === 5 ? 'center' : 'right',
+        };
+        if (colNumber === 1 || colNumber === 2) cell.numFmt = '0';
+        else if (colNumber !== 5) cell.numFmt = '0.######';
+        setFill(cell, bg);
+        cell.border = ALL_THIN_BORDERS;
+      });
+    });
   }
 
-  const peaksSheet = XLSX.utils.aoa_to_sheet(peakAoa);
-  peaksSheet['!cols'] = peakHeaders.map((h) => ({ wch: Math.max(12, Math.min(30, h.length + 4)) }));
-  XLSX.utils.book_append_sheet(wb, peaksSheet, safeSheetName('Pieken'));
+  wsPeaks.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: Math.max(1, wsPeaks.rowCount), column: peakHeaders.length },
+  };
+  autoFitColumns(wsPeaks, peakHeaders.length, { startRow: 1, minWidth: 12, maxWidth: 32, padding: 5 });
 
   // ===========================================================================
-  // TAB 4: Cycli_0_100 (101 rows, 0%..100%, Gemiddelde, SD, +/- SD, Cyclus 1..N)
+  // TAB 4: Cycli_0_100 / Cycles_0_100
   // ===========================================================================
   const cycleHeaders = [
-    'Cyclus (%)',
-    'Gemiddelde',
-    'SD',
-    'Gemiddelde + SD',
-    'Gemiddelde - SD',
+    ...copy.cycleHeaders,
     ...cycleAnalysis.cycles.map((c) =>
-      c.isOutlier ? `Cyclus ${c.cycleIndex} (outlier)` : `Cyclus ${c.cycleIndex}`
+      c.isOutlier
+        ? `${copy.cycleLabel(c.cycleIndex)} (${copy.outlierTag})`
+        : copy.cycleLabel(c.cycleIndex)
     ),
   ];
 
-  const cycleAoa: (string | number)[][] = [cycleHeaders];
+  const wsCycles = wb.addWorksheet(safeSheetName(copy.sheets.cycles, copy.defaultSheet), {
+    properties: { tabColor: { argb: C_TEAL } },
+    views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }],
+  });
+
+  const cHeadRow = wsCycles.addRow(cycleHeaders);
+  cHeadRow.height = 24;
+  cHeadRow.eachCell((cell, colNumber) => {
+    const isSummaryCol = colNumber <= 5;
+    cell.font = { name: FONT_NAME, size: 10, bold: true, color: { argb: C_WHITE } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    const isOutlierHeader =
+      colNumber > 5 && cycleAnalysis.cycles[colNumber - 6]?.isOutlier;
+    setFill(cell, isOutlierHeader ? 'FF94A3B8' : isSummaryCol ? C_PRIMARY : C_BLUE);
+    cell.border = isSummaryCol ? HEADER_BORDER : BLUE_HEADER_BORDER;
+  });
+
   if (cycleAnalysis.cycles.length > 0) {
     for (let pct = 0; pct <= 100; pct++) {
-      const row: (string | number)[] = [
+      const rowValues: (number | null)[] = [
         pct,
         roundNum(cycleAnalysis.meanCurve[pct]),
         roundNum(cycleAnalysis.sdCurve[pct]),
@@ -459,66 +1176,128 @@ export async function exportAnalysisToExcel(options: ExportExcelOptions): Promis
         roundNum(cycleAnalysis.lowerCurve[pct]),
       ];
       for (const c of cycleAnalysis.cycles) {
-        row.push(roundNum(c.values[pct]));
+        rowValues.push(roundNum(c.values[pct]));
       }
-      cycleAoa.push(row);
+      const row = wsCycles.addRow(rowValues);
+      const isEven = pct % 2 === 1;
+      row.height = 18;
+      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        const isPctCol = colNumber === 1;
+        const isMeanCol = colNumber === 2;
+        cell.font = {
+          name: FONT_NAME,
+          size: 9.5,
+          bold: isPctCol || isMeanCol,
+          color: { argb: isPctCol || isMeanCol ? C_PRIMARY : C_TEXT },
+        };
+        cell.alignment = {
+          vertical: 'middle',
+          horizontal: isPctCol ? 'center' : 'right',
+        };
+        cell.numFmt = isPctCol ? '0"%"' : '0.######';
+        if (isMeanCol) setFill(cell, C_TINT);
+        else if (isEven) setFill(cell, C_ZEBRA);
+        cell.border = ALL_THIN_BORDERS;
+      });
     }
   }
 
-  const cycleSheet = XLSX.utils.aoa_to_sheet(cycleAoa);
-  cycleSheet['!cols'] = cycleHeaders.map((h) => ({ wch: Math.max(13, Math.min(24, h.length + 3)) }));
-  XLSX.utils.book_append_sheet(wb, cycleSheet, safeSheetName('Cycli_0_100'));
+  autoFitColumns(wsCycles, cycleHeaders.length, { startRow: 1, minWidth: 12, maxWidth: 24, padding: 4 });
 
   // ===========================================================================
-  // TAB 5: Stabiliteit (exact plotted Poincaré points: intervals + amplitudes)
+  // TAB 5: Stabiliteit / Stability (Intervals & Amplitudes side-by-side)
   // ===========================================================================
-  const stabHeaders = [
-    'Punt_nr',
-    `I_n (${intervalUnit})`,
-    `I_n+1 (${intervalUnit})`,
-    'Identiteitslijn_Y',
-    '',
-    'Punt_nr_amp',
-    `A_n (${yDisplayLabel})`,
-    `A_n+1 (${yDisplayLabel})`,
-    'Identiteitslijn_Y_amp',
-  ];
+  const wsStab = wb.addWorksheet(safeSheetName(copy.sheets.stability, copy.defaultSheet), {
+    properties: { tabColor: { argb: C_GREEN } },
+    views: [{ state: 'frozen', ySplit: 2 }],
+  });
 
-  const stabAoa: (string | number)[][] = [stabHeaders];
+  // Group banner row (Row 1)
+  wsStab.mergeCells(1, 1, 1, 4);
+  const g1 = wsStab.getCell(1, 1);
+  g1.value = copy.stabGroupIntervals(intervalUnit);
+  g1.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: C_PRIMARY } };
+  g1.alignment = { vertical: 'middle', horizontal: 'center' };
+  for (let c = 1; c <= 4; c++) {
+    setFill(wsStab.getCell(1, c), C_TINT);
+    wsStab.getCell(1, c).border = ALL_THIN_BORDERS;
+  }
+
+  wsStab.mergeCells(1, 6, 1, 9);
+  const g2 = wsStab.getCell(1, 6);
+  g2.value = copy.stabGroupAmps(yDisplayLabel);
+  g2.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: C_BLUE } };
+  g2.alignment = { vertical: 'middle', horizontal: 'center' };
+  for (let c = 6; c <= 9; c++) {
+    setFill(wsStab.getCell(1, c), C_BLUE_TINT);
+    wsStab.getCell(1, c).border = ALL_THIN_BORDERS;
+  }
+  wsStab.getRow(1).height = 23;
+
+  // Column header row (Row 2)
+  const stabHeaders = copy.stabHeaders(intervalUnit, yDisplayLabel);
+  const sHeadRow = wsStab.addRow(stabHeaders);
+  sHeadRow.height = 24;
+  sHeadRow.eachCell((cell, colNumber) => {
+    if (colNumber === 5) return;
+    const isAmp = colNumber >= 6;
+    cell.font = { name: FONT_NAME, size: 9.5, bold: true, color: { argb: C_WHITE } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    setFill(cell, isAmp ? C_BLUE : C_PRIMARY);
+    cell.border = isAmp ? BLUE_HEADER_BORDER : HEADER_BORDER;
+  });
+
   const maxStabRows = Math.max(poincareIntervals.points.length, poincareAmplitudes.points.length);
   for (let i = 0; i < maxStabRows; i++) {
     const intPt = poincareIntervals.points[i];
     const ampPt = poincareAmplitudes.points[i];
-    stabAoa.push([
-      intPt ? intPt.index : '',
-      intPt ? roundNum(intPt.x) : '',
-      intPt ? roundNum(intPt.y) : '',
-      intPt ? roundNum(intPt.x) : '',
-      '',
-      ampPt ? ampPt.index : '',
-      ampPt ? roundNum(ampPt.x) : '',
-      ampPt ? roundNum(ampPt.y) : '',
-      ampPt ? roundNum(ampPt.x) : '',
+    const row = wsStab.addRow([
+      intPt ? intPt.index : null,
+      intPt ? roundNum(intPt.x) : null,
+      intPt ? roundNum(intPt.y) : null,
+      intPt ? roundNum(intPt.x) : null,
+      null,
+      ampPt ? ampPt.index : null,
+      ampPt ? roundNum(ampPt.x) : null,
+      ampPt ? roundNum(ampPt.y) : null,
+      ampPt ? roundNum(ampPt.x) : null,
     ]);
+    const isEven = i % 2 === 1;
+    row.height = 19;
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      if (colNumber === 5) return;
+      const isIdx = colNumber === 1 || colNumber === 6;
+      cell.font = { name: FONT_NAME, size: 9.5, bold: isIdx, color: { argb: C_TEXT } };
+      cell.alignment = { vertical: 'middle', horizontal: 'right' };
+      cell.numFmt = isIdx ? '0' : '0.######';
+      if (isEven) setFill(cell, C_ZEBRA);
+      cell.border = ALL_THIN_BORDERS;
+    });
   }
 
-  const stabSheet = XLSX.utils.aoa_to_sheet(stabAoa);
-  stabSheet['!cols'] = [
-    { wch: 10 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 18 },
-    { wch: 4 },
-    { wch: 12 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 20 },
-  ];
-  XLSX.utils.book_append_sheet(wb, stabSheet, safeSheetName('Stabiliteit'));
+  wsStab.getColumn(5).width = 4;
+  autoFitColumns(wsStab, 9, {
+    startRow: 2,
+    minWidth: 12,
+    maxWidth: 28,
+    padding: 4,
+    skipCols: new Set([5]),
+  });
 
-  // Download file
-  const safeSignal = sanitizeFileName(yLabel || 'signaal');
+  // Trigger client-side download
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const safeSignal = sanitizeFileName(yLabel || copy.defaultSignal);
   const safeStart = String(Number(interval.min.toFixed(2))).replace('.', '_');
   const safeEnd = String(Number(interval.max.toFixed(2))).replace('.', '_');
-  XLSX.writeFile(wb, `data_analyse_${safeSignal}_${safeStart}-${safeEnd}.xlsx`);
+  link.href = url;
+  link.download = `${copy.filePrefix}_${safeSignal}_${safeStart}-${safeEnd}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

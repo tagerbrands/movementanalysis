@@ -977,7 +977,10 @@ export default function App() {
       fileNameBase:
         exportItems.length === 1
           ? exportItems[0].yLabel
-          : `stack_${exportItems.length}_grafieken`,
+          : lang === 'en'
+            ? `stack_${exportItems.length}_charts`
+            : `stack_${exportItems.length}_grafieken`,
+      lang,
     });
   }, [
     workbook,
@@ -990,6 +993,7 @@ export default function App() {
     xLabel,
     interval,
     customChartTitle,
+    lang,
   ]);
 
   const handleExportCyclesJpg = useCallback(() => {
@@ -1008,8 +1012,9 @@ export default function App() {
       subtitle: subtitleParts.join('  ·  '),
       fileNameBase: activeYCol.header,
       inverted: activeYInverted,
+      lang,
     });
-  }, [workbook, activeSheet, activeYCol, activeYLabelWithOffset, cycleAnalysis, cycleDisplayMode, activeYInverted]);
+  }, [workbook, activeSheet, activeYCol, activeYLabelWithOffset, cycleAnalysis, cycleDisplayMode, activeYInverted, lang]);
 
   const handleExportExcel = useCallback(async () => {
     if (!workbook || !activeSheet || !activeYCol || isExportingExcel) return;
@@ -1070,6 +1075,7 @@ export default function App() {
         poincareIntervals,
         poincareAmplitudes,
         lyapunovResult,
+        lang,
       });
     } catch (err) {
       setError(
@@ -1102,6 +1108,7 @@ export default function App() {
     poincareIntervals,
     poincareAmplitudes,
     lyapunovResult,
+    lang,
     t.rowIndexLabel,
     t.errExcelPrefix,
     t.errExcelGeneric,
@@ -1238,6 +1245,7 @@ export default function App() {
         lyapunovResult,
         snapshot3D: get3DSnapshotInfo(),
         snapshot3DWaterfall: getWaterfallSnapshot(),
+        lang,
       });
     } catch (err) {
       setError(
@@ -1271,6 +1279,7 @@ export default function App() {
     lyapunovResult,
     get3DSnapshotInfo,
     getWaterfallSnapshot,
+    lang,
     t.rowIndexLabel,
     t.errPdfPrefix,
     t.errPdfGeneric,

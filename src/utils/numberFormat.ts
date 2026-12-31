@@ -63,10 +63,10 @@ export function parseNumericValue(raw: unknown): number | null {
 }
 
 /**
- * Formats integer counts in Dutch locale (e.g. 12500 -> "12.500").
+ * Formats integer counts in the given locale (e.g. nl-NL: 12500 -> "12.500", en-US: "12,500").
  */
-export function formatInteger(value: number): string {
-  return new Intl.NumberFormat('nl-NL', {
+export function formatInteger(value: number, locale = 'nl-NL'): string {
+  return new Intl.NumberFormat(locale, {
     maximumFractionDigits: 0,
   }).format(Math.round(value));
 }
@@ -74,7 +74,7 @@ export function formatInteger(value: number): string {
 /**
  * Formats axis ticks concisely and crisply without excessive decimals.
  */
-export function formatAxisTick(value: number): string {
+export function formatAxisTick(value: number, locale = 'nl-NL'): string {
   if (!Number.isFinite(value)) return '';
   const abs = Math.abs(value);
   if (abs === 0) return '0';
@@ -82,25 +82,25 @@ export function formatAxisTick(value: number): string {
     return value.toExponential(2);
   }
   if (abs >= 1000) {
-    return new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 1 }).format(value);
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
   }
   if (abs >= 1) {
-    return new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 2 }).format(value);
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
   }
-  return new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 4 }).format(value);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(value);
 }
 
 /**
  * Formats tooltip coordinates with high precision.
  */
-export function formatTooltipNumber(value: number): string {
+export function formatTooltipNumber(value: number, locale = 'nl-NL'): string {
   if (!Number.isFinite(value)) return '—';
   const abs = Math.abs(value);
   if (abs === 0) return '0';
   if (abs >= 1e7 || (abs > 0 && abs < 1e-4)) {
     return value.toExponential(4);
   }
-  return new Intl.NumberFormat('nl-NL', {
+  return new Intl.NumberFormat(locale, {
     minimumFractionDigits: 0,
     maximumFractionDigits: 4,
   }).format(value);

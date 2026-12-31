@@ -17,6 +17,7 @@ import {
   renderStackedChartsCanvas,
   StackedPlotExportItem,
 } from './exportChart';
+import { AppLang, TRANSLATIONS } from './i18n';
 import { formatTooltipNumber, sanitizeFileName } from './numberFormat';
 
 export interface PdfPlotSummaryItem {
@@ -63,6 +64,7 @@ export interface ExportPdfReportOptions {
   lyapunovResult: LyapunovResult;
   snapshot3D: Pdf3DSnapshotInfo | null;
   snapshot3DWaterfall?: CanvasJpegAsset | null;
+  lang?: AppLang;
 }
 
 const BRAND_PRIMARY: [number, number, number] = [102, 51, 102]; // #663366
@@ -83,26 +85,224 @@ const PAGE_TOP = 16;
 const PAGE_BOTTOM = PAGE_H - 16;
 const MAX_PDF_PEAKS = 120;
 
-const DIRECTION_LABEL: Record<PeakSettings['direction'], string> = {
-  positive: 'Positief',
-  negative: 'Negatief',
-  both: 'Beide (positief en negatief)',
-};
+function getPdfCopy(lang: AppLang) {
+  const t = TRANSLATIONS[lang];
+  if (lang === 'en') {
+    return {
+      locale: 'en-US',
+      appName: 'Data Analysis',
+      reportTitle: 'Analysis report',
+      subjectFor: (f: string) => `Analysis report for ${f}`,
+      exportDate: 'Export date',
+      sheetLabel: 'Sheet',
+      chartsCount: (n: number) => `${n} chart(s)`,
+      pageOf: (p: number, total: number) => `Page ${p} of ${total}`,
+      secOverview: 'Overview & settings',
+      origLabel: (s: string) => `original: ${s}`,
+      origShort: (s: string) => `orig. ${s}`,
+      invertedLabel: 'inverted x -1',
+      activeForAnalysis: 'active for analysis',
+      ofWord: 'of',
+      noResultant: 'No resultant created',
+      directionLabel: {
+        positive: 'Positive',
+        negative: 'Negative',
+        both: 'Both (positive and negative)',
+      } as Record<PeakSettings['direction'], string>,
+      cycleModeLabel: {
+        all: 'All cycles',
+        summary: 'Mean +/- SD',
+        both: 'All cycles + mean +/- SD',
+      } as Record<CycleDisplayMode, string>,
+      peakParams: (s: PeakSettings, fmt: (v: number | null | undefined) => string) =>
+        s.enabled
+          ? `On | Direction: ${s.direction === 'positive' ? 'Positive' : s.direction === 'negative' ? 'Negative' : 'Both (positive and negative)'} | Min. height: ${
+              s.minHeight !== null ? fmt(s.minHeight) : 'none'
+            } | Min. distance: ${fmt(s.minDistance)} ${
+              s.minDistanceUnit === 'seconds' ? 's' : 'samples'
+            } | Min. prominence: ${
+              s.minProminence !== null ? fmt(s.minProminence) : 'none'
+            }`
+          : 'Disabled',
+      intervalText: (min: string, max: string, dur: string, unit: string) =>
+        `${min} to ${max} (duration: ${dur} ${unit})`,
+      rowFile: 'File name',
+      rowInterval: 'Active time interval',
+      rowTimeline: 'Timeline (X-axis)',
+      rowSignals: 'Signals (Y-axes)',
+      rowResultant: 'Resultant definition',
+      rowPeaks: 'Peak detection',
+      secKpi: 'KPIs & descriptive statistics',
+      kpiPeaks: 'Peak count',
+      kpiFreq: 'Global frequency',
+      kpiMeanSig: 'Mean signal value',
+      kpiMeanPeak: 'Mean peak value',
+      statsHead: ['Series', 'Count', 'Mean', 'Median', 'SD', 'Min', 'Max'],
+      rowSignal: (lbl: string) => `Signal (${lbl})`,
+      rowDetectedPeaks: 'Detected peaks',
+      rowIntervals: (unit: string) => `Peak-to-peak intervals (${unit})`,
+      secStability: 'Stability',
+      na: 'N/A',
+      unitRatio: 'ratio',
+      stabilityHead: ['Metric', 'Description', 'Value', 'Unit / Notation'],
+      descSd1: t.descSd1,
+      descSd2: t.descSd2,
+      descRatio: t.descRatio,
+      descLyapunov: t.descLyapunov,
+      stabilityCaption: t.stabilityCaption,
+      stabilityNaNote:
+        '* "N/A" indicates that there are insufficient peaks or cycles within the active time interval for a reliable calculation of this metric.',
+      stackedCaptionMulti: (n: number, min: string, max: string) =>
+        `Combined view of ${n} stacked charts over the shared time interval ${min} to ${max}. Peak markers are shown on the active analysis signal.`,
+      stackedCaptionSingle: (lbl: string, min: string, max: string) =>
+        `Line chart of ${lbl} over the time interval ${min} to ${max}.`,
+      stackedHeadingMulti: (n: number) => `Time-series charts (${n} stacked)`,
+      stackedHeadingSingle: (lbl: string) => `Time-series chart - ${lbl}`,
+      invertedShort: 'inverted x -1',
+      cycleKeptExcluded: (kept: number, out: number) =>
+        out > 0
+          ? `${kept} kept, ${out} excluded as outlier`
+          : `${kept} kept cycles`,
+      cycleCaption: (mode: string, outText: string, med: string, inv: boolean) =>
+        `View: ${mode}. ${outText}. Median cycle duration: ${med}.${inv ? ' Based on the inverted signal (x -1).' : ''}`,
+      cycleHeading: 'Cycle analysis (0-100%)',
+      colorCycle: 'per cycle',
+      colorTime: 'time progression',
+      snap3DCaption: (x: string, y: string, z: string, m: string) =>
+        `Snapshot of the 3D trajectory plot (X: ${x}, Y: ${y}, Z: ${z}; color mode: ${m}).`,
+      snap3DHeading: '3D plot (snapshot)',
+      waterfallCaption: (lbl: string, kept: number) =>
+        `Snapshot of the 3D waterfall landscape (${lbl}, ${kept} cycles, normalized phase 0-100%).`,
+      waterfallHeading: '3D waterfall (Cycles)',
+      secPeaksList: 'Detected peak values',
+      noPeaksMsg:
+        'No peaks were detected with the current peak detection settings within the active interval.',
+      peaksDisabledMsg:
+        'Peak detection is disabled. Enable peak detection to include peak values in the report.',
+      truncatedMsg: (max: number, total: number) =>
+        `This report shows the first ${max} of ${total} detected peaks. Use the Excel export for the full list.`,
+      peaksHead: (xLabel: string, yLabel: string) => [
+        'No.',
+        'Row',
+        `Time (${xLabel})`,
+        `Value (${yLabel})`,
+        'Direction',
+        'Prominence',
+        'Interval',
+      ],
+      posWord: 'Positive',
+      negWord: 'Negative',
+      filePrefix: 'report',
+    };
+  }
 
-const CYCLE_MODE_LABEL: Record<CycleDisplayMode, string> = {
-  all: 'Alle cycli',
-  summary: 'Gemiddelde +/- SD',
-  both: 'Alle cycli + gemiddelde +/- SD',
-};
-
-const STABILITY_DESCRIPTIONS = {
-  sd1: 'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een hogere waarde betekent meer variatie tussen opeenvolgende cycli.',
-  sd2: 'Meet de mate waarin de cycli over de gehele meetreeks variëren. Een hogere waarde betekent meer variatie gedurende de gehele meting.',
-  ratio:
-    'Geeft de verhouding weer tussen kortetermijn- en langetermijnvariabiliteit. Een hogere waarde wijst erop dat variatie tussen opvolgende cycli kleiner zijn dan de variatie van cycli die over de gehele meetreeks plaatsvindt.',
-  lyapunov:
-    'Geeft aan hoe snel kleine verschillen tussen vergelijkbare bewegingstrajecten groter worden. Hoe lager deze waarde, hoe hoger de lokale dynamische stabiliteit.',
-};
+  return {
+    locale: 'nl-NL',
+    appName: 'Data-analyse',
+    reportTitle: 'Analyserapport',
+    subjectFor: (f: string) => `Analyserapport voor ${f}`,
+    exportDate: 'Exportdatum',
+    sheetLabel: 'Tabblad',
+    chartsCount: (n: number) => `${n} grafiek(en)`,
+    pageOf: (p: number, total: number) => `Pagina ${p} van ${total}`,
+    secOverview: 'Overzicht & instellingen',
+    origLabel: (s: string) => `oorspronkelijk: ${s}`,
+    origShort: (s: string) => `oorspr. ${s}`,
+    invertedLabel: 'geïnverteerd x -1',
+    activeForAnalysis: 'actief voor analyse',
+    ofWord: 'van',
+    noResultant: 'Geen resultante aangemaakt',
+    directionLabel: {
+      positive: 'Positief',
+      negative: 'Negatief',
+      both: 'Beide (positief en negatief)',
+    } as Record<PeakSettings['direction'], string>,
+    cycleModeLabel: {
+      all: 'Alle cycli',
+      summary: 'Gemiddelde +/- SD',
+      both: 'Alle cycli + gemiddelde +/- SD',
+    } as Record<CycleDisplayMode, string>,
+    peakParams: (s: PeakSettings, fmt: (v: number | null | undefined) => string) =>
+      s.enabled
+        ? `Aan | Richting: ${s.direction === 'positive' ? 'Positief' : s.direction === 'negative' ? 'Negatief' : 'Beide (positief en negatief)'} | Min. hoogte: ${
+            s.minHeight !== null ? fmt(s.minHeight) : 'geen'
+          } | Min. afstand: ${fmt(s.minDistance)} ${
+            s.minDistanceUnit === 'seconds' ? 's' : 'samples'
+          } | Min. prominentie: ${
+            s.minProminence !== null ? fmt(s.minProminence) : 'geen'
+          }`
+        : 'Uitgeschakeld',
+    intervalText: (min: string, max: string, dur: string, unit: string) =>
+      `${min} tot ${max} (duur: ${dur} ${unit})`,
+    rowFile: 'Bestandsnaam',
+    rowInterval: 'Actief tijdsinterval',
+    rowTimeline: 'Tijdlijn (X-as)',
+    rowSignals: 'Signalen (Y-assen)',
+    rowResultant: 'Resultante-definitie',
+    rowPeaks: 'Piekdetectie',
+    secKpi: "KPI's & beschrijvende statistieken",
+    kpiPeaks: 'Aantal pieken',
+    kpiFreq: 'Globale frequentie',
+    kpiMeanSig: 'Gem. signaalwaarde',
+    kpiMeanPeak: 'Gem. piekwaarde',
+    statsHead: ['Reeks', 'Aantal', 'Gemiddelde', 'Mediaan', 'SD', 'Min', 'Max'],
+    rowSignal: (lbl: string) => `Signaal (${lbl})`,
+    rowDetectedPeaks: 'Gedetecteerde pieken',
+    rowIntervals: (unit: string) => `Piek-tot-piek intervallen (${unit})`,
+    secStability: 'Stabiliteit',
+    na: 'n.v.t.',
+    unitRatio: 'verhouding',
+    stabilityHead: ['Uitkomstmaat', 'Toelichting', 'Waarde', 'Eenheid / Notatie'],
+    descSd1: t.descSd1,
+    descSd2: t.descSd2,
+    descRatio: t.descRatio,
+    descLyapunov: t.descLyapunov,
+    stabilityCaption: t.stabilityCaption,
+    stabilityNaNote:
+      '* "n.v.t." geeft aan dat er binnen het actieve tijdsinterval onvoldoende pieken of cycli aanwezig zijn voor een betrouwbare berekening van deze uitkomstmaat.',
+    stackedCaptionMulti: (n: number, min: string, max: string) =>
+      `Gecombineerde weergave van ${n} gestapelde grafieken over het gedeelde tijdsinterval ${min} tot ${max}. Piekmarkers worden getoond op het actieve analysesignaal.`,
+    stackedCaptionSingle: (lbl: string, min: string, max: string) =>
+      `Lijngrafiek van ${lbl} over het tijdsinterval ${min} tot ${max}.`,
+    stackedHeadingMulti: (n: number) => `Tijdreeksgrafieken (${n} gestapeld)`,
+    stackedHeadingSingle: (lbl: string) => `Tijdreeksgrafiek - ${lbl}`,
+    invertedShort: 'geïnverteerd x -1',
+    cycleKeptExcluded: (kept: number, out: number) =>
+      out > 0
+        ? `${kept} behouden, ${out} uitgesloten als outlier`
+        : `${kept} behouden cycli`,
+    cycleCaption: (mode: string, outText: string, med: string, inv: boolean) =>
+      `Weergave: ${mode}. ${outText}. Mediane cyclusduur: ${med}.${inv ? ' Gebaseerd op het geïnverteerde signaal (x -1).' : ''}`,
+    cycleHeading: 'Cyclusanalyse (0-100%)',
+    colorCycle: 'per cyclus',
+    colorTime: 'tijdverloop',
+    snap3DCaption: (x: string, y: string, z: string, m: string) =>
+      `Momentopname van de 3D-trajectgrafiek (X: ${x}, Y: ${y}, Z: ${z}; kleurmodus: ${m}).`,
+    snap3DHeading: '3D-grafiek (momentopname)',
+    waterfallCaption: (lbl: string, kept: number) =>
+      `Momentopname van het 3D-waterval-landschap (${lbl}, ${kept} cycli, genormaliseerde fase 0-100%).`,
+    waterfallHeading: '3D-waterval (Cycli)',
+    secPeaksList: 'Gedetecteerde piekwaarden',
+    noPeaksMsg:
+      'Er zijn geen pieken gedetecteerd met de huidige piekdetectie-instellingen binnen het actieve interval.',
+    peaksDisabledMsg:
+      'Piekdetectie is uitgeschakeld. Schakel piekdetectie in om piekwaarden op te nemen in het rapport.',
+    truncatedMsg: (max: number, total: number) =>
+      `In dit rapport worden de eerste ${max} van ${total} gedetecteerde pieken weergegeven. Gebruik de Excel-export voor de volledige lijst.`,
+    peaksHead: (xLabel: string, yLabel: string) => [
+      'Nr.',
+      'Rij',
+      `Tijdstip (${xLabel})`,
+      `Waarde (${yLabel})`,
+      'Richting',
+      'Prominentie',
+      'Interval',
+    ],
+    posWord: 'Positief',
+    negWord: 'Negatief',
+    filePrefix: 'rapport',
+  };
+}
 
 /**
  * Converts Unicode math symbols to clean Latin-1/ASCII equivalents so built-in
@@ -124,11 +324,6 @@ function pdfSafe(input: string): string {
     .replace(/…/g, '...')
     .replace(/[“”]/g, '"')
     .replace(/[‘’]/g, "'");
-}
-
-function fmtNum(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return '-';
-  return formatTooltipNumber(val);
 }
 
 function getLastTableY(doc: jsPDF, fallback: number): number {
@@ -197,7 +392,13 @@ function drawVisualCard(
   return y + captionH + 4;
 }
 
-function addPageHeadersAndFooters(doc: jsPDF, fileName: string, dateText: string): void {
+function addPageHeadersAndFooters(
+  doc: jsPDF,
+  appName: string,
+  fileName: string,
+  dateText: string,
+  pageOf: (p: number, total: number) => string
+): void {
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
@@ -221,12 +422,12 @@ function addPageHeadersAndFooters(doc: jsPDF, fileName: string, dateText: string
     doc.setFontSize(7.5);
     doc.setTextColor(...TEXT_MUTED);
     doc.text(
-      pdfSafe(`Data-analyse  |  ${fileName}  |  ${dateText}`),
+      pdfSafe(`${appName}  |  ${fileName}  |  ${dateText}`),
       MARGIN_X,
       PAGE_H - 7.5
     );
     doc.text(
-      `Pagina ${p} van ${totalPages}`,
+      pageOf(p, totalPages),
       PAGE_W - MARGIN_X,
       PAGE_H - 7.5,
       { align: 'right' }
@@ -267,17 +468,25 @@ export async function exportAnalysisReportPdf(
     lyapunovResult,
     snapshot3D,
     snapshot3DWaterfall,
+    lang = 'nl',
   } = options;
+
+  const copy = getPdfCopy(lang);
+  const { locale } = copy;
+  const fmtNum = (val: number | null | undefined): string => {
+    if (val === null || val === undefined || !Number.isFinite(val)) return '-';
+    return formatTooltipNumber(val, locale);
+  };
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   doc.setProperties({
-    title: pdfSafe(`Data-analyse - ${activeYLabel}`),
-    subject: pdfSafe(`Analyserapport voor ${fileName}`),
-    creator: 'Data-analyse',
+    title: pdfSafe(`${copy.appName} - ${activeYLabel}`),
+    subject: pdfSafe(copy.subjectFor(fileName)),
+    creator: copy.appName,
   });
 
   const now = new Date();
-  const dateText = now.toLocaleString('nl-NL', {
+  const dateText = now.toLocaleString(locale, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -286,7 +495,7 @@ export async function exportAnalysisReportPdf(
   });
 
   // ---------------------------------------------------------------------------
-  // PAGINA 1: Header Banner + Overzicht & Instellingen + KPI's + Stabiliteit
+  // PAGE 1: Header Banner + Overview & Settings + KPIs + Stability
   // ---------------------------------------------------------------------------
   const bannerH = 26;
   doc.setFillColor(...BRAND_PRIMARY);
@@ -303,18 +512,18 @@ export async function exportAnalysisReportPdf(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(17);
-  doc.text('Data-analyse', MARGIN_X, 11.5);
+  doc.text(copy.appName, MARGIN_X, 11.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(240, 232, 240);
-  doc.text(pdfSafe(`Analyserapport  |  ${fileName}`), MARGIN_X, 18.5);
+  doc.text(pdfSafe(`${copy.reportTitle}  |  ${fileName}`), MARGIN_X, 18.5);
 
   doc.setFontSize(8.2);
   doc.setTextColor(235, 225, 235);
-  doc.text(pdfSafe(`Exportdatum: ${dateText}`), PAGE_W - MARGIN_X, 11.5, { align: 'right' });
+  doc.text(pdfSafe(`${copy.exportDate}: ${dateText}`), PAGE_W - MARGIN_X, 11.5, { align: 'right' });
   doc.text(
-    pdfSafe(hasMultipleSheets ? `Tabblad: ${sheetName}` : `${plotSummaries.length} grafiek(en)`),
+    pdfSafe(hasMultipleSheets ? `${copy.sheetLabel}: ${sheetName}` : copy.chartsCount(plotSummaries.length)),
     PAGE_W - MARGIN_X,
     18.5,
     { align: 'right' }
@@ -322,25 +531,25 @@ export async function exportAnalysisReportPdf(
 
   let y = bannerH + 9;
 
-  // Section 1: Overzicht & Instellingen
-  y = drawSectionHeading(doc, 'Overzicht & instellingen', y);
+  // Section 1: Overview & settings
+  y = drawSectionHeading(doc, copy.secOverview, y);
 
   const xRenamedNote =
     xOriginalLabel && xOriginalLabel !== xLabel
-      ? `${xLabel} (oorspronkelijk: ${xOriginalLabel})`
+      ? `${xLabel} (${copy.origLabel(xOriginalLabel)})`
       : xLabel;
 
   const yLinesText = plotSummaries
     .map((p, idx) => {
       const parts: string[] = [];
       if (p.originalLabel && p.originalLabel !== p.label) {
-        parts.push(`oorspr. ${p.originalLabel}`);
+        parts.push(copy.origShort(p.originalLabel));
       }
-      if (p.inverted) parts.push('geïnverteerd x -1');
+      if (p.inverted) parts.push(copy.invertedLabel);
       if (p.offset && p.offset !== 0) {
         parts.push(`offset ${p.offset > 0 ? '+' : ''}${fmtNum(p.offset)}`);
       }
-      if (p.isActive) parts.push('actief voor analyse');
+      if (p.isActive) parts.push(copy.activeForAnalysis);
       const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
       return `${idx + 1}. ${p.label}${suffix}`;
     })
@@ -349,23 +558,17 @@ export async function exportAnalysisReportPdf(
   const resultantText =
     vectorDefs.length > 0
       ? vectorDefs
-          .map((v) => `${v.name}: ${v.formulaLabel} van ${v.sources.join(', ')}`)
+          .map((v) => `${v.name}: ${v.formulaLabel} ${copy.ofWord} ${v.sources.join(', ')}`)
           .join('\n')
-      : 'Geen resultante aangemaakt';
+      : copy.noResultant;
 
-  const peakParamsText = peakSettings.enabled
-    ? `Aan | Richting: ${DIRECTION_LABEL[peakSettings.direction]} | Min. hoogte: ${
-        peakSettings.minHeight !== null ? fmtNum(peakSettings.minHeight) : 'geen'
-      } | Min. afstand: ${fmtNum(peakSettings.minDistance)} ${
-        peakSettings.minDistanceUnit === 'seconds' ? 's' : 'samples'
-      } | Min. prominentie: ${
-        peakSettings.minProminence !== null ? fmtNum(peakSettings.minProminence) : 'geen'
-      }`
-    : 'Uitgeschakeld';
-
-  const intervalText = `${fmtNum(interval.min)} tot ${fmtNum(interval.max)} (duur: ${fmtNum(
-    peakAnalysis.intervalDuration
-  )} ${isIndexMode ? 'samples' : 's'})`;
+  const peakParamsText = copy.peakParams(peakSettings, fmtNum);
+  const intervalText = copy.intervalText(
+    fmtNum(interval.min),
+    fmtNum(interval.max),
+    fmtNum(peakAnalysis.intervalDuration),
+    isIndexMode ? 'samples' : 's'
+  );
 
   autoTable(doc, {
     startY: y,
@@ -385,28 +588,28 @@ export async function exportAnalysisReportPdf(
       1: { cellWidth: CONTENT_W - 46 },
     },
     body: [
-      ['Bestandsnaam', pdfSafe(hasMultipleSheets ? `${fileName} (tabblad: ${sheetName})` : fileName)],
-      ['Actief tijdsinterval', pdfSafe(intervalText)],
-      ['Tijdlijn (X-as)', pdfSafe(xRenamedNote)],
-      ['Signalen (Y-assen)', pdfSafe(yLinesText)],
-      ['Resultante-definitie', pdfSafe(resultantText)],
-      ['Piekdetectie', pdfSafe(peakParamsText)],
+      [copy.rowFile, pdfSafe(hasMultipleSheets ? `${fileName} (${copy.sheetLabel.toLowerCase()}: ${sheetName})` : fileName)],
+      [copy.rowInterval, pdfSafe(intervalText)],
+      [copy.rowTimeline, pdfSafe(xRenamedNote)],
+      [copy.rowSignals, pdfSafe(yLinesText)],
+      [copy.rowResultant, pdfSafe(resultantText)],
+      [copy.rowPeaks, pdfSafe(peakParamsText)],
     ],
   });
 
   y = getLastTableY(doc, y + 36) + 7;
 
-  // Section 2: KPI's & Statistieken
-  y = drawSectionHeading(doc, "KPI's & beschrijvende statistieken", y);
+  // Section 2: KPIs & Statistics
+  y = drawSectionHeading(doc, copy.secKpi, y);
 
   const kpis = [
     {
-      label: 'Aantal pieken',
+      label: copy.kpiPeaks,
       value: peakSettings.enabled ? String(peakAnalysis.peaks.length) : '-',
       accent: BRAND_MAGENTA,
     },
     {
-      label: 'Globale frequentie',
+      label: copy.kpiFreq,
       value:
         peakSettings.enabled && peakAnalysis.frequencyHz !== null
           ? `${fmtNum(peakAnalysis.frequencyHz)} Hz`
@@ -414,12 +617,12 @@ export async function exportAnalysisReportPdf(
       accent: BRAND_TEAL,
     },
     {
-      label: 'Gem. signaalwaarde',
+      label: copy.kpiMeanSig,
       value: fmtNum(peakAnalysis.signalStats.mean),
       accent: BRAND_PRIMARY,
     },
     {
-      label: 'Gem. piekwaarde',
+      label: copy.kpiMeanPeak,
       value: peakSettings.enabled ? fmtNum(peakAnalysis.peakStats.mean) : '-',
       accent: BRAND_BLUE,
     },
@@ -480,10 +683,10 @@ export async function exportAnalysisReportPdf(
       5: { halign: 'right' },
       6: { halign: 'right' },
     },
-    head: [['Reeks', 'Aantal', 'Gemiddelde', 'Mediaan', 'SD', 'Min', 'Max']],
+    head: [copy.statsHead],
     body: [
       [
-        pdfSafe(`Signaal (${activeYInverted ? `${activeYLabel} x -1` : activeYLabel})`),
+        pdfSafe(copy.rowSignal(activeYInverted ? `${activeYLabel} x -1` : activeYLabel)),
         String(peakAnalysis.signalStats.count),
         fmtNum(peakAnalysis.signalStats.mean),
         fmtNum(peakAnalysis.signalStats.median),
@@ -492,7 +695,7 @@ export async function exportAnalysisReportPdf(
         fmtNum(peakAnalysis.signalStats.max),
       ],
       [
-        'Gedetecteerde pieken',
+        copy.rowDetectedPeaks,
         peakSettings.enabled ? String(peakAnalysis.peakStats.count) : '-',
         peakSettings.enabled ? fmtNum(peakAnalysis.peakStats.mean) : '-',
         peakSettings.enabled ? fmtNum(peakAnalysis.peakStats.median) : '-',
@@ -501,7 +704,7 @@ export async function exportAnalysisReportPdf(
         peakSettings.enabled ? fmtNum(peakAnalysis.peakStats.max) : '-',
       ],
       [
-        pdfSafe(`Piek-tot-piek intervallen (${isIndexMode ? 'samples' : 's'})`),
+        pdfSafe(copy.rowIntervals(isIndexMode ? 'samples' : 's')),
         peakSettings.enabled ? String(peakAnalysis.intervalStats.count) : '-',
         peakSettings.enabled ? fmtNum(peakAnalysis.intervalStats.mean) : '-',
         peakSettings.enabled ? fmtNum(peakAnalysis.intervalStats.median) : '-',
@@ -514,26 +717,26 @@ export async function exportAnalysisReportPdf(
 
   y = getLastTableY(doc, y + 26) + 7;
 
-  // Section 3: Stabiliteit
-  y = drawSectionHeading(doc, 'Stabiliteit', y);
+  // Section 3: Stability
+  y = drawSectionHeading(doc, copy.secStability, y);
 
   const intervalUnit = isIndexMode ? 'samples' : 's';
   const fmtMetric = (v: number | null | undefined) =>
-    v !== null && v !== undefined && Number.isFinite(v) ? formatTooltipNumber(v) : 'n.v.t.';
+    v !== null && v !== undefined && Number.isFinite(v) ? formatTooltipNumber(v, locale) : copy.na;
 
   const stabilityRows = [
-    ['SD1', STABILITY_DESCRIPTIONS.sd1, fmtMetric(poincareIntervals.sd1), intervalUnit],
-    ['SD2', STABILITY_DESCRIPTIONS.sd2, fmtMetric(poincareIntervals.sd2), intervalUnit],
-    ['SD1/SD2', STABILITY_DESCRIPTIONS.ratio, fmtMetric(poincareIntervals.ratio), 'verhouding'],
+    ['SD1', copy.descSd1, fmtMetric(poincareIntervals.sd1), intervalUnit],
+    ['SD2', copy.descSd2, fmtMetric(poincareIntervals.sd2), intervalUnit],
+    ['SD1/SD2', copy.descRatio, fmtMetric(poincareIntervals.ratio), copy.unitRatio],
     [
       'Short-term Largest Lyapunov Exponent',
-      STABILITY_DESCRIPTIONS.lyapunov,
+      copy.descLyapunov,
       fmtMetric(lyapunovResult.value),
       `lambda_s (${lyapunovResult.unit})`,
     ],
   ].map((row) => row.map(pdfSafe));
 
-  const hasNA = stabilityRows.some((r) => r[2] === 'n.v.t.');
+  const hasNA = stabilityRows.some((r) => r[2] === copy.na);
 
   autoTable(doc, {
     startY: y,
@@ -561,7 +764,7 @@ export async function exportAnalysisReportPdf(
       2: { cellWidth: 21, halign: 'right', fontStyle: 'bold', textColor: BRAND_PRIMARY },
       3: { cellWidth: 24, textColor: TEXT_MUTED },
     },
-    head: [['Uitkomstmaat', 'Toelichting', 'Waarde', 'Eenheid / Notatie']],
+    head: [copy.stabilityHead],
     body: stabilityRows,
   });
 
@@ -570,12 +773,7 @@ export async function exportAnalysisReportPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.4);
   doc.setTextColor(...TEXT_MUTED);
-  const stabilityCaption = doc.splitTextToSize(
-    pdfSafe(
-      'De tabel toont SD1, SD2 en SD1/SD2 op basis van de Poincaré-intervallen en de Short-term Largest Lyapunov Exponent (Rosenstein-schatting) op het actieve tijdsinterval.'
-    ),
-    CONTENT_W
-  );
+  const stabilityCaption = doc.splitTextToSize(pdfSafe(copy.stabilityCaption), CONTENT_W);
   doc.text(stabilityCaption, MARGIN_X, y);
   y += stabilityCaption.length * 3.4 + 1.2;
 
@@ -583,24 +781,18 @@ export async function exportAnalysisReportPdf(
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(7.2);
     doc.setTextColor(...TEXT_MUTED);
-    const footnote = doc.splitTextToSize(
-      pdfSafe(
-        '* "n.v.t." geeft aan dat er binnen het actieve tijdsinterval onvoldoende pieken of cycli aanwezig zijn voor een betrouwbare berekening van deze uitkomstmaat.'
-      ),
-      CONTENT_W
-    );
+    const footnote = doc.splitTextToSize(pdfSafe(copy.stabilityNaNote), CONTENT_W);
     doc.text(footnote, MARGIN_X, y);
     y += footnote.length * 3.3 + 2;
   }
 
   // ---------------------------------------------------------------------------
-  // VISUALS: Gestapelde grafieken, Cyclusgrafiek (0-100%), 3D-snapshot
-  // (Always placed whole without slicing across page boundaries)
+  // VISUALS: Stacked charts, Cycle chart (0-100%), 3D snapshots
   // ---------------------------------------------------------------------------
   doc.addPage();
   y = PAGE_TOP;
 
-  // 1. Gestapelde tijdreeksgrafieken (exact same renderer as JPG export)
+  // 1. Stacked time-series charts
   if (stackedExportItems.length > 0) {
     const subtitleParts = [fileName];
     if (hasMultipleSheets) subtitleParts.push(sheetName);
@@ -619,25 +811,30 @@ export async function exportAnalysisReportPdf(
       title: stackedTitle,
       subtitle: subtitleParts.join(' | '),
       interval,
-      fileNameBase: 'rapport',
+      fileNameBase: copy.filePrefix,
+      lang,
     });
 
     if (stackedCanvas) {
       const asset = canvasToJpegAsset(stackedCanvas, 0.92);
       const caption =
         stackedExportItems.length > 1
-          ? `Gecombineerde weergave van ${stackedExportItems.length} gestapelde grafieken over het gedeelde tijdsinterval ${fmtNum(
-              interval.min
-            )} tot ${fmtNum(interval.max)}. Piekmarkers worden getoond op het actieve analysesignaal.`
-          : `Lijngrafiek van ${
-              activeYInverted ? `${activeYLabel} (geïnverteerd x -1)` : activeYLabel
-            } over het tijdsinterval ${fmtNum(interval.min)} tot ${fmtNum(interval.max)}.`;
+          ? copy.stackedCaptionMulti(
+              stackedExportItems.length,
+              fmtNum(interval.min),
+              fmtNum(interval.max)
+            )
+          : copy.stackedCaptionSingle(
+              activeYInverted ? `${activeYLabel} (${copy.invertedShort})` : activeYLabel,
+              fmtNum(interval.min),
+              fmtNum(interval.max)
+            );
       y = drawVisualCard(
         doc,
         y,
         stackedExportItems.length > 1
-          ? `Tijdreeksgrafieken (${stackedExportItems.length} gestapeld)`
-          : `Tijdreeksgrafiek - ${activeYInverted ? `${activeYLabel} (x -1)` : activeYLabel}`,
+          ? copy.stackedHeadingMulti(stackedExportItems.length)
+          : copy.stackedHeadingSingle(activeYInverted ? `${activeYLabel} (x -1)` : activeYLabel),
         asset,
         caption,
         130
@@ -645,7 +842,7 @@ export async function exportAnalysisReportPdf(
     }
   }
 
-  // 2. Cyclusgrafiek (0-100%)
+  // 2. Cycle chart (0-100%)
   if (cycleAnalysis.keptCount > 0) {
     const cycleSubtitle = hasMultipleSheets ? `${fileName} | ${sheetName}` : fileName;
     const cycleCanvas = renderCycleChartCanvas({
@@ -654,47 +851,50 @@ export async function exportAnalysisReportPdf(
       yLabel: activeYLabel,
       title: activeYLabel,
       subtitle: cycleSubtitle,
-      fileNameBase: 'cycli',
+      fileNameBase: lang === 'en' ? 'cycles' : 'cycli',
       inverted: activeYInverted,
+      lang,
     });
 
     if (cycleCanvas) {
       const asset = canvasToJpegAsset(cycleCanvas, 0.92);
-      const outlierText =
-        cycleAnalysis.outlierCount > 0
-          ? `${cycleAnalysis.keptCount} behouden, ${cycleAnalysis.outlierCount} uitgesloten als outlier`
-          : `${cycleAnalysis.keptCount} behouden cycli`;
-      const caption = `Weergave: ${CYCLE_MODE_LABEL[cycleDisplayMode]}. ${outlierText}. Mediane cyclusduur: ${fmtNum(
-        cycleAnalysis.medianDuration
-      )}.${activeYInverted ? ' Gebaseerd op het geïnverteerde signaal (x -1).' : ''}`;
-      y = drawVisualCard(doc, y, 'Cyclusanalyse (0-100%)', asset, caption, 108);
+      const outlierText = copy.cycleKeptExcluded(
+        cycleAnalysis.keptCount,
+        cycleAnalysis.outlierCount
+      );
+      const caption = copy.cycleCaption(
+        copy.cycleModeLabel[cycleDisplayMode],
+        outlierText,
+        fmtNum(cycleAnalysis.medianDuration),
+        activeYInverted
+      );
+      y = drawVisualCard(doc, y, copy.cycleHeading, asset, caption, 108);
     }
   }
 
-  // 3. 3D-grafiek snapshot (Traject, indien beschikbaar)
+  // 3. 3D trajectory snapshot (if available)
   if (snapshot3D) {
-    const modeLabel = snapshot3D.colorMode === 'cycle' ? 'per cyclus' : 'tijdverloop';
-    const caption = `Momentopname van de 3D-trajectgrafiek (X: ${snapshot3D.xLabel}, Y: ${snapshot3D.yLabel}, Z: ${snapshot3D.zLabel}; kleurmodus: ${modeLabel}).`;
-    y = drawVisualCard(doc, y, '3D-grafiek (momentopname)', snapshot3D.asset, caption, 112);
+    const modeLabel = snapshot3D.colorMode === 'cycle' ? copy.colorCycle : copy.colorTime;
+    const caption = copy.snap3DCaption(
+      snapshot3D.xLabel,
+      snapshot3D.yLabel,
+      snapshot3D.zLabel,
+      modeLabel
+    );
+    y = drawVisualCard(doc, y, copy.snap3DHeading, snapshot3D.asset, caption, 112);
   }
 
-  // 4. 3D-waterval snapshot (Cycli 3D Waterval, indien bezocht/vastgelegd)
+  // 4. 3D waterfall snapshot (if available)
   if (snapshot3DWaterfall) {
-    const caption = `Momentopname van het 3D-waterval-landschap (${
-      activeYInverted ? `${activeYLabel} (x -1)` : activeYLabel
-    }, ${cycleAnalysis.keptCount} cycli, genormaliseerde fase 0-100%).`;
-    y = drawVisualCard(
-      doc,
-      y,
-      '3D-waterval (Cycli)',
-      snapshot3DWaterfall,
-      caption,
-      112
+    const caption = copy.waterfallCaption(
+      activeYInverted ? `${activeYLabel} (x -1)` : activeYLabel,
+      cycleAnalysis.keptCount
     );
+    y = drawVisualCard(doc, y, copy.waterfallHeading, snapshot3DWaterfall, caption, 112);
   }
 
   // ---------------------------------------------------------------------------
-  // PIEKWAARDEN: Compacte tabel (begrensd op MAX_PDF_PEAKS + verwijzing Excel)
+  // PEAK VALUES: Compact table (capped at MAX_PDF_PEAKS)
   // ---------------------------------------------------------------------------
   if (y + 52 > PAGE_BOTTOM) {
     doc.addPage();
@@ -703,7 +903,7 @@ export async function exportAnalysisReportPdf(
     y += 3;
   }
 
-  y = drawSectionHeading(doc, 'Gedetecteerde piekwaarden', y);
+  y = drawSectionHeading(doc, copy.secPeaksList, y);
 
   if (!peakSettings.enabled || peakAnalysis.peaks.length === 0) {
     doc.setFillColor(...SURFACE_TINT);
@@ -714,11 +914,7 @@ export async function exportAnalysisReportPdf(
     doc.setFontSize(8.3);
     doc.setTextColor(...TEXT_DARK);
     doc.text(
-      pdfSafe(
-        peakSettings.enabled
-          ? 'Er zijn geen pieken gedetecteerd met de huidige piekdetectie-instellingen binnen het actieve interval.'
-          : 'Piekdetectie is uitgeschakeld. Schakel piekdetectie in om piekwaarden op te nemen in het rapport.'
-      ),
+      pdfSafe(peakSettings.enabled ? copy.noPeaksMsg : copy.peaksDisabledMsg),
       MARGIN_X + 4,
       y + 8
     );
@@ -736,9 +932,7 @@ export async function exportAnalysisReportPdf(
       doc.setFontSize(7.6);
       doc.setTextColor(...BRAND_PRIMARY);
       doc.text(
-        pdfSafe(
-          `In dit rapport worden de eerste ${MAX_PDF_PEAKS} van ${totalPeaks} gedetecteerde pieken weergegeven. Gebruik de Excel-export in het tabblad "Pieken & Statistieken" voor de volledige lijst.`
-        ),
+        pdfSafe(copy.truncatedMsg(MAX_PDF_PEAKS, totalPeaks)),
         MARGIN_X + 3,
         y + 6.2
       );
@@ -775,32 +969,26 @@ export async function exportAnalysisReportPdf(
         6: { halign: 'right' },
       },
       head: [
-        [
-          'Nr.',
-          'Rij',
-          pdfSafe(`Tijdstip (${xLabel})`),
-          pdfSafe(`Waarde (${activeYInverted ? `${activeYLabel} x -1` : activeYLabel})`),
-          'Richting',
-          'Prominentie',
-          'Interval',
-        ],
+        copy
+          .peaksHead(xLabel, activeYInverted ? `${activeYLabel} x -1` : activeYLabel)
+          .map(pdfSafe),
       ],
       body: shownPeaks.map((p) => [
         String(p.peakNumber),
         String(p.rowIndex),
         fmtNum(p.x),
         fmtNum(p.y),
-        p.direction === 'positive' ? 'Positief' : 'Negatief',
+        p.direction === 'positive' ? copy.posWord : copy.negWord,
         fmtNum(p.prominence),
         p.intervalFromPrev !== null ? fmtNum(p.intervalFromPrev) : '-',
       ]),
     });
   }
 
-  addPageHeadersAndFooters(doc, fileName, dateText);
+  addPageHeadersAndFooters(doc, copy.appName, fileName, dateText, copy.pageOf);
 
-  const safeBase = sanitizeFileName(activeYLabel || fileName || 'rapport');
+  const safeBase = sanitizeFileName(activeYLabel || fileName || copy.filePrefix);
   const safeStart = String(Number(interval.min.toFixed(2))).replace('.', '_');
   const safeEnd = String(Number(interval.max.toFixed(2))).replace('.', '_');
-  doc.save(`rapport_${safeBase}_${safeStart}-${safeEnd}.pdf`);
+  doc.save(`${copy.filePrefix}_${safeBase}_${safeStart}-${safeEnd}.pdf`);
 }

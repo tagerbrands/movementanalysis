@@ -14,6 +14,7 @@ import {
   DetectedPeak,
   IntervalRange,
 } from '../types/data';
+import { AppLang } from './i18n';
 import {
   formatAxisTick,
   formatInteger,
@@ -41,6 +42,7 @@ export interface ExportStackedChartsOptions {
   subtitle?: string;
   interval: IntervalRange;
   fileNameBase: string;
+  lang?: AppLang;
 }
 
 export interface ExportCycleChartOptions {
@@ -51,6 +53,7 @@ export interface ExportCycleChartOptions {
   subtitle?: string;
   fileNameBase: string;
   inverted?: boolean;
+  lang?: AppLang;
 }
 
 const EXPORT_WIDTH = 2400;
@@ -78,6 +81,65 @@ export function canvasToJpegAsset(
   };
 }
 
+function getExportCopy(lang: AppLang) {
+  if (lang === 'en') {
+    return {
+      locale: 'en-US',
+      appName: 'Data Analysis',
+      intervalWord: 'Interval',
+      toWord: 'to',
+      chartsWord: (n: number) => `${n} charts`,
+      peaksWord: (n: number) => `${n} peaks`,
+      containsInverted: 'Contains inverted signal (×−1)',
+      positivePeaks: 'Positive peaks',
+      negativePeaks: 'Negative peaks',
+      pointsWord: (n: string) => `${n} points`,
+      defaultFileBase: 'charts',
+      cycleModeLabel: {
+        all: 'All cycles',
+        summary: 'Mean ± SD',
+        both: 'All cycles + mean ± SD',
+      } as Record<CycleDisplayMode, string>,
+      cycleWord: 'Cycle',
+      meanWord: 'Mean',
+      cycleXTitle: 'Normalized cycle (0–100%)',
+      cyclesTitleSuffix: 'Cycles (0–100%)',
+      cyclesCount: (kept: number, excluded: number) =>
+        excluded > 0 ? `${kept} cycles (${excluded} excluded)` : `${kept} cycles`,
+      medianDuration: 'Median duration',
+      signalInverted: 'Signal inverted (×−1)',
+      cycleFilePrefix: 'cycles',
+    };
+  }
+  return {
+    locale: 'nl-NL',
+    appName: 'Data-analyse',
+    intervalWord: 'Interval',
+    toWord: 'tot',
+    chartsWord: (n: number) => `${n} grafieken`,
+    peaksWord: (n: number) => `${n} pieken`,
+    containsInverted: 'Bevat geïnverteerd signaal (×−1)',
+    positivePeaks: 'Positieve pieken',
+    negativePeaks: 'Negatieve pieken',
+    pointsWord: (n: string) => `${n} punten`,
+    defaultFileBase: 'grafieken',
+    cycleModeLabel: {
+      all: 'Alle cycli',
+      summary: 'Gemiddelde ± SD',
+      both: 'Alle cycli + gemiddelde ± SD',
+    } as Record<CycleDisplayMode, string>,
+    cycleWord: 'Cyclus',
+    meanWord: 'Gemiddelde',
+    cycleXTitle: 'Genormaliseerde cyclus (0–100%)',
+    cyclesTitleSuffix: 'Cycli (0–100%)',
+    cyclesCount: (kept: number, excluded: number) =>
+      excluded > 0 ? `${kept} cycli (${excluded} uitgesloten)` : `${kept} cycli`,
+    medianDuration: 'Mediane duur',
+    signalInverted: 'Signaal geïnverteerd (×−1)',
+    cycleFilePrefix: 'cycli',
+  };
+}
+
 /**
  * Renders 1 to 4 stacked time-series plots onto a single high-resolution offscreen <canvas>
  * with identical Y-axis alignment, pure white background, metadata header, peak markers,
@@ -92,9 +154,12 @@ export function renderStackedChartsCanvas(
     title,
     subtitle,
     interval,
+    lang = 'nl',
   } = options;
 
   if (plots.length === 0) return null;
+  const copy = getExportCopy(lang);
+  const { locale } = copy;
 
   const count = plots.length;
   const subplotBodyHeight = count === 1 ? 940 : count === 2 ? 520 : count === 3 ? 400 : 340;
@@ -130,24 +195,24 @@ export function renderStackedChartsCanvas(
   ctx.textBaseline = 'top';
   ctx.fillText(title, OUTER_PAD_X + 20, 48, EXPORT_WIDTH - OUTER_PAD_X * 2 - 40);
 
-  const metaParts: string[] = ['Data-analyse'];
+  const metaParts: string[] = [copy.appName];
   if (subtitle) metaParts.push(subtitle);
   metaParts.push(
-    `Interval ${xLabel}: ${formatTooltipNumber(interval.min)} tot ${formatTooltipNumber(interval.max)}`
+    `${copy.intervalWord} ${xLabel}: ${formatTooltipNumber(interval.min, locale)} ${copy.toWord} ${formatTooltipNumber(interval.max, locale)}`
   );
   if (count > 1) {
-    metaParts.push(`${count} grafieken`);
+    metaParts.push(copy.chartsWord(count));
   }
   const activeWithPeaks = plots.find((p) => p.peaks && p.peaks.length > 0);
   if (activeWithPeaks && activeWithPeaks.peaks) {
     const hzText =
       activeWithPeaks.frequencyHz !== null && activeWithPeaks.frequencyHz !== undefined
-        ? ` (${formatTooltipNumber(activeWithPeaks.frequencyHz)} Hz)`
+        ? ` (${formatTooltipNumber(activeWithPeaks.frequencyHz, locale)} Hz)`
         : '';
-    metaParts.push(`${activeWithPeaks.peaks.length} pieken${hzText}`);
+    metaParts.push(`${copy.peaksWord(activeWithPeaks.peaks.length)}${hzText}`);
   }
   if (plots.some((p) => p.inverted)) {
-    metaParts.push('Bevat geïnverteerd signaal (×−1)');
+    metaParts.push(copy.containsInverted);
   }
 
   ctx.fillStyle = '#64748b';
@@ -193,7 +258,7 @@ export function renderStackedChartsCanvas(
     if (posPeaks.length > 0) {
       datasets.push({
         type: 'scatter',
-        label: 'Positieve pieken',
+        label: copy.positivePeaks,
         data: posPeaks,
         backgroundColor: '#E5007D',
         borderColor: '#ffffff',
@@ -207,7 +272,7 @@ export function renderStackedChartsCanvas(
     if (negPeaks.length > 0) {
       datasets.push({
         type: 'scatter',
-        label: 'Negatieve pieken',
+        label: copy.negativePeaks,
         data: negPeaks,
         backgroundColor: '#EE7425',
         borderColor: '#ffffff',
@@ -267,7 +332,7 @@ export function renderStackedChartsCanvas(
                 size: 22,
               },
               padding: 12,
-              callback: (val) => formatAxisTick(Number(val)),
+              callback: (val) => formatAxisTick(Number(val), locale),
             },
             grid: {
               color: '#e2e8f0',
@@ -303,7 +368,7 @@ export function renderStackedChartsCanvas(
                 size: 20,
               },
               padding: 12,
-              callback: (val) => formatAxisTick(Number(val)),
+              callback: (val) => formatAxisTick(Number(val), locale),
             },
             grid: {
               color: '#e2e8f0',
@@ -325,7 +390,7 @@ export function renderStackedChartsCanvas(
     ctx.font = '400 18px "JetBrains Mono", ui-monospace, monospace';
     ctx.textAlign = 'right';
     ctx.fillText(
-      `${formatInteger(item.totalInRange)} punten`,
+      copy.pointsWord(formatInteger(item.totalInRange, locale)),
       EXPORT_WIDTH - OUTER_PAD_X - 28,
       currentY + 4
     );
@@ -344,17 +409,12 @@ export function renderStackedChartsCanvas(
 export function exportStackedChartsAsJpg(options: ExportStackedChartsOptions): void {
   const canvas = renderStackedChartsCanvas(options);
   if (!canvas) return;
-  const safeName = sanitizeFileName(options.fileNameBase || 'grafieken');
+  const copy = getExportCopy(options.lang ?? 'nl');
+  const safeName = sanitizeFileName(options.fileNameBase || copy.defaultFileBase);
   const safeMin = String(Number(options.interval.min.toFixed(2))).replace('.', '_');
   const safeMax = String(Number(options.interval.max.toFixed(2))).replace('.', '_');
   triggerJpgDownload(canvas, `${safeName}_${safeMin}-${safeMax}.jpg`);
 }
-
-const CYCLE_MODE_LABEL: Record<CycleDisplayMode, string> = {
-  all: 'Alle cycli',
-  summary: 'Gemiddelde ± SD',
-  both: 'Alle cycli + gemiddelde ± SD',
-};
 
 /**
  * Renders the 0-100% normalized cycle overlay chart (reflecting signal inversion when enabled)
@@ -371,9 +431,13 @@ export function renderCycleChartCanvas(
     title,
     subtitle,
     inverted = false,
+    lang = 'nl',
   } = options;
   const keptCycles = result.cycles.filter((c) => !c.isOutlier);
   if (keptCycles.length === 0) return null;
+
+  const copy = getExportCopy(lang);
+  const { locale } = copy;
 
   const exportHeight = 1350;
   const padX = 96;
@@ -392,7 +456,7 @@ export function renderCycleChartCanvas(
     for (let i = 0; i < keptCycles.length; i++) {
       const cycle = keptCycles[i];
       datasets.push({
-        label: `Cyclus ${cycle.cycleIndex}`,
+        label: `${copy.cycleWord} ${cycle.cycleIndex}`,
         data: cycle.values.map((y, idx) => (y === null ? null : { x: idx, y })),
         borderColor: 'rgba(0, 118, 224, 0.30)',
         borderWidth: 2.5,
@@ -429,7 +493,7 @@ export function renderCycleChartCanvas(
       order: 2,
     });
     datasets.push({
-      label: 'Gemiddelde',
+      label: copy.meanWord,
       data: result.meanCurve.map((y, idx) => (y === null ? null : { x: idx, y })),
       borderColor: '#663366',
       borderWidth: 5,
@@ -463,7 +527,7 @@ export function renderCycleChartCanvas(
           max: 100,
           title: {
             display: true,
-            text: 'Genormaliseerde cyclus (0–100%)',
+            text: copy.cycleXTitle,
             color: '#334155',
             font: {
               family: '"Plus Jakarta Sans", system-ui, sans-serif',
@@ -506,7 +570,7 @@ export function renderCycleChartCanvas(
               size: 22,
             },
             padding: 14,
-            callback: (v) => formatAxisTick(Number(v)),
+            callback: (v) => formatAxisTick(Number(v), locale),
           },
           grid: { color: '#e2e8f0', lineWidth: 1.5 },
           border: { color: '#cbd5e1', width: 2 },
@@ -537,21 +601,17 @@ export function renderCycleChartCanvas(
   ctx.fillStyle = '#663366';
   ctx.font = '700 44px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textBaseline = 'top';
-  ctx.fillText(`${title} — Cycli (0–100%)`, padX, 46, EXPORT_WIDTH - padX * 2);
+  ctx.fillText(`${title} — ${copy.cyclesTitleSuffix}`, padX, 46, EXPORT_WIDTH - padX * 2);
 
-  const parts: string[] = ['Data-analyse'];
+  const parts: string[] = [copy.appName];
   if (subtitle) parts.push(subtitle);
-  parts.push(CYCLE_MODE_LABEL[displayMode]);
-  parts.push(
-    result.outlierCount > 0
-      ? `${result.keptCount} cycli (${result.outlierCount} uitgesloten)`
-      : `${result.keptCount} cycli`
-  );
+  parts.push(copy.cycleModeLabel[displayMode]);
+  parts.push(copy.cyclesCount(result.keptCount, result.outlierCount));
   if (result.medianDuration !== null) {
-    parts.push(`Mediane duur: ${formatTooltipNumber(result.medianDuration)}`);
+    parts.push(`${copy.medianDuration}: ${formatTooltipNumber(result.medianDuration, locale)}`);
   }
   if (inverted) {
-    parts.push('Signaal geïnverteerd (×−1)');
+    parts.push(copy.signalInverted);
   }
 
   ctx.fillStyle = '#64748b';
@@ -570,8 +630,9 @@ export function renderCycleChartCanvas(
 export function exportCycleChartAsJpg(options: ExportCycleChartOptions): void {
   const canvas = renderCycleChartCanvas(options);
   if (!canvas) return;
-  const safeName = sanitizeFileName(options.fileNameBase || options.yLabel || 'cycli');
-  triggerJpgDownload(canvas, `cycli_${safeName}.jpg`);
+  const copy = getExportCopy(options.lang ?? 'nl');
+  const safeName = sanitizeFileName(options.fileNameBase || options.yLabel || copy.cycleFilePrefix);
+  triggerJpgDownload(canvas, `${copy.cycleFilePrefix}_${safeName}.jpg`);
 }
 
 function triggerJpgDownload(canvas: HTMLCanvasElement, downloadName: string): void {

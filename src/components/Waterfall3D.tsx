@@ -84,7 +84,7 @@ export default function Waterfall3D({
   onSnapshotReady,
   onSnapshotCaptured,
 }: Waterfall3DProps) {
-  const { t, isDark } = useAppSettings();
+  const { t, isDark, lang } = useAppSettings();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const studioRef = useRef<StudioSceneHandle | null>(null);
   const surfaceGroupRef = useRef<THREE.Group | null>(null);
@@ -589,7 +589,7 @@ export default function Waterfall3D({
       asset,
       title: `${displayY} — ${t.mode3DWaterfall}`,
       subtitle: `${t.appTitle}  ·  ${t.waterfallCyclesLabel(surfaceModel.allKeptCount)}  ·  0–100%`,
-      fileNameBase: `waterval_3d_${yLabel}`,
+      fileNameBase: `${lang === 'en' ? 'waterfall_3d' : 'waterval_3d'}_${yLabel}`,
     });
     setSnapshotNotice(true);
     window.setTimeout(() => setSnapshotNotice(false), 3200);
