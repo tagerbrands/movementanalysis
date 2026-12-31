@@ -58,7 +58,6 @@ interface ExtraRowDef {
   label: string;
   value: string;
   tooltip: string;
-  emphasize?: boolean;
 }
 
 function StatsBlock({
@@ -91,14 +90,10 @@ function StatsBlock({
 
         {extraRows.map((row) => (
           <div key={row.label} className="contents">
-            <dt className={row.emphasize ? 'font-medium text-slate-700' : 'text-slate-500'}>
+            <dt className="text-slate-500">
               <InfoLabel label={row.label} tooltip={row.tooltip} />
             </dt>
-            <dd
-              className={`tabular-nums text-right ${
-                row.emphasize ? 'font-semibold text-[#E5007D]' : 'text-slate-900'
-              }`}
-            >
+            <dd className="tabular-nums text-right text-slate-900">
               {row.value}
             </dd>
           </div>
@@ -158,7 +153,6 @@ export function PeakControlsPanel({
               label: t.globalFrequency,
               value: analysis.frequencyHz !== null ? `${fmt(analysis.frequencyHz, lang)} Hz` : '—',
               tooltip: t.tipGlobalFrequency,
-              emphasize: true,
             },
           ]}
         />
@@ -202,14 +196,6 @@ export function PeakControlsPanel({
           />
         </div>
       </div>
-
-      <p className="text-xs text-slate-400">
-        {t.statsFootnotePrefix}
-        <span className="text-[#E5007D] font-medium">{t.markerPositive}</span>
-        {' · '}
-        <span className="text-[#EE7425] font-medium">{t.markerNegative}</span>
-        {t.statsFootnoteSuffix}
-      </p>
     </div>
   );
 }

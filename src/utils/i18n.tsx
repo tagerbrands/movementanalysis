@@ -455,7 +455,7 @@ const NL: Translations = {
   colMetric: 'Uitkomstmaat',
   colDescription: 'Toelichting',
   colValue: 'Waarde',
-  colUnit: 'Eenheid / Notatie',
+  colUnit: 'Eenheid',
   unitRatio: 'verhouding',
   descSd1:
     'Meet de sterkte waarin opeenvolgende cycli van elkaar verschillen. Een hogere waarde betekent meer variatie tussen opeenvolgende cycli.',
@@ -721,7 +721,7 @@ const EN: Translations = {
   colMetric: 'Metric',
   colDescription: 'Description',
   colValue: 'Value',
-  colUnit: 'Unit / Notation',
+  colUnit: 'Unit',
   unitRatio: 'ratio',
   descSd1:
     'Measures how strongly consecutive cycles differ from each other. A higher value indicates greater variation between successive cycles.',

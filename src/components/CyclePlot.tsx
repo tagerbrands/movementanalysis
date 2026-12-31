@@ -240,75 +240,75 @@ export function CyclePlot({
   return (
     <div className="flex flex-col gap-4">
       {/* Controls bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-            {/* 2D Overlay | 3D Waterval view toggle */}
-            <div className="inline-flex rounded-md border border-[#663366]/25 bg-[#f5edf5]/60 p-0.5 self-start">
-              <button
-                type="button"
-                onClick={() => onViewModeChange('2d')}
-                aria-pressed={viewMode === '2d'}
-                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  viewMode === '2d'
-                    ? 'bg-[#663366] text-white shadow-sm'
-                    : 'text-[#663366] hover:bg-[#f5edf5]'
-                }`}
-              >
-                <LineChart className="h-3.5 w-3.5" aria-hidden="true" />
-                {t.view2DOverlay}
-              </button>
-              <button
-                type="button"
-                onClick={() => onViewModeChange('3d')}
-                aria-pressed={viewMode === '3d'}
-                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  viewMode === '3d'
-                    ? 'bg-[#663366] text-white shadow-sm'
-                    : 'text-[#663366] hover:bg-[#f5edf5]'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                {t.mode3DWaterfall}
-              </button>
+      <div className="flex flex-wrap items-center gap-2.5">
+        {/* 2D Overlay | 3D Waterval view toggle */}
+        <div className="inline-flex rounded-md border border-[#663366]/25 bg-[#f5edf5]/60 p-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onViewModeChange('2d')}
+            aria-pressed={viewMode === '2d'}
+            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              viewMode === '2d'
+                ? 'bg-[#663366] text-white shadow-sm'
+                : 'text-[#663366] hover:bg-[#f5edf5]'
+            }`}
+          >
+            <LineChart className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.view2DOverlay}
+          </button>
+          <button
+            type="button"
+            onClick={() => onViewModeChange('3d')}
+            aria-pressed={viewMode === '3d'}
+            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              viewMode === '3d'
+                ? 'bg-[#663366] text-white shadow-sm'
+                : 'text-[#663366] hover:bg-[#f5edf5]'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.mode3DWaterfall}
+          </button>
+        </div>
+
+        {viewMode === '2d' && (
+          <div className="flex flex-1 justify-center">
+            <div className="inline-flex rounded-md bg-slate-100 p-0.5">
+              {(
+                [
+                  { id: 'all', label: t.modeAll },
+                  { id: 'summary', label: t.modeSummary },
+                  { id: 'both', label: t.modeBoth },
+                ] as { id: CycleDisplayMode; label: string }[]
+              ).map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => onDisplayModeChange(mode.id)}
+                  className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    displayMode === mode.id
+                      ? 'bg-[#663366] text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
             </div>
-
-            {viewMode === '2d' && (
-              <div className="inline-flex rounded-md bg-slate-100 p-0.5 self-start">
-                {(
-                  [
-                    { id: 'all', label: t.modeAll },
-                    { id: 'summary', label: t.modeSummary },
-                    { id: 'both', label: t.modeBoth },
-                  ] as { id: CycleDisplayMode; label: string }[]
-                ).map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => onDisplayModeChange(mode.id)}
-                    className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                      displayMode === mode.id
-                        ? 'bg-[#663366] text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
+        )}
 
-          {viewMode === '2d' && (
-            <button
-              type="button"
-              onClick={onExportJpg}
-              disabled={result.keptCount === 0}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-[#E5007D] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#c4006b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5007D]/40 disabled:cursor-not-allowed disabled:bg-slate-300 whitespace-nowrap shrink-0"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.jpgExport}
-            </button>
-          )}
+        {viewMode === '2d' && (
+          <button
+            type="button"
+            onClick={onExportJpg}
+            disabled={result.keptCount === 0}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#E5007D] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#c4006b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5007D]/40 disabled:cursor-not-allowed disabled:bg-slate-300 whitespace-nowrap shrink-0"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.jpgExport}
+          </button>
+        )}
       </div>
 
       {/* Chart / Lazy 3D Waterfall / Empty state */}
